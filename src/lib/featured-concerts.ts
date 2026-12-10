@@ -3,14 +3,18 @@ import { fetchFeaturedConcerts } from "@/lib/ticketmaster";
 
 // Главная, карта и задача по расписанию используют один кэш.
 const readFeatured = unstable_cache(
-  fetchFeaturedConcerts,
-  ["featured-concerts-v4"],
-  { revalidate: 3600 },
+  async () => ({ concerts: await fetchFeaturedConcerts(), updatedAt: new Date().toISOString() }),
+  ["featured-concerts-v5"],
+  { revalidate: 21_600 },
 );
 
 let inFlight: ReturnType<typeof readFeatured> | undefined;
 
-export function getFeaturedCached() {
+export function getFeaturedSnapshot() {
   inFlight ??= readFeatured().finally(() => { inFlight = undefined; });
   return inFlight;
+}
+
+export async function getFeaturedCached() {
+  return (await getFeaturedSnapshot()).concerts;
 }

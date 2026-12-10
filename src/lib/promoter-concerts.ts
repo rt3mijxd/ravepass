@@ -11,6 +11,7 @@ const taiwanCalendar = "https://www.livenation.com.tw/en/event/allevents";
 const philippinesCalendar = "https://www.livenation.ph/";
 const parkLiveCalendar = "https://parklive.world/home";
 const palNorteCalendar = "https://www.tecatepalnorte.com/en/";
+const ehgLiveCalendar = "https://www.ehglive.com/events";
 
 async function readPage(url: string): Promise<string> {
   const response = await fetch(url, {
@@ -37,6 +38,28 @@ function calendarDate(year: string, monthName: string, day: string): string | un
   const date = `${year}-${String(month).padStart(2, "0")}-${day.padStart(2, "0")}`;
   const timestamp = Date.parse(date);
   if (Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === date) return date;
+}
+
+async function loadEhgLive(): Promise<Concert[]> {
+  const html = await readPage(ehgLiveCalendar);
+  const concerts: Concert[] = [];
+  for (const card of html.split(/(?=<h2\b)/).slice(1)) {
+    const name = card.match(/^<h2\b[^>]*>([^<]+)<\/h2>/i)?.[1]
+      .replace(/&amp;/g, "&").replace(/&#x27;|&#39;/g, "'").trim();
+    const date = card.match(/<time\b[^>]*datetime="(\d{4}-\d{2}-\d{2})"/i)?.[1];
+    const path = card.match(/href="https:\/\/sakari-club\.com\/events\/([a-z0-9-]{1,150})"/)?.[1];
+    const venue = card.replace(/<!--[^>]*-->/g, "").match(/>([^<>]+), Tbilisi<\/a>/i)?.[1].trim();
+    const slug = name ? canonicalArtistSlug(name) : "";
+    if (!name || !date || !path || !venue || !slug) continue;
+    concerts.push({
+      id: `promo-ehg-${path}`,
+      artist: { name, slug, imageUrl: "", genre: "" },
+      date, venue, city: "Tbilisi", countryCode: "GE", country: "Georgia",
+      ticketUrl: `https://sakari-club.com/events/${path}`,
+    });
+  }
+  if (!concerts.length) throw new Error("EHG Live calendar structure changed");
+  return concerts;
 }
 
 async function loadParkLive(): Promise<Concert[]> {
@@ -295,6 +318,7 @@ async function loadLiveNation(calendar: string, countryCode: "TW" | "PH"): Promi
 const getEventcartel = unstable_cache(loadEventcartel, ["eventcartel-tour-v1"], { revalidate: 21_600 });
 const getParkLive = unstable_cache(loadParkLive, ["parklive-calendar-v1"], { revalidate: 3600 });
 const getPalNorte = unstable_cache(loadPalNorte, ["pal-norte-lineup-v1"], { revalidate: 21_600 });
+const getEhgLive = unstable_cache(loadEhgLive, ["ehg-live-calendar-v1"], { revalidate: 3600 });
 const getLiveNationTaiwan = unstable_cache(
   () => loadLiveNation(taiwanCalendar, "TW"), ["livenation-tw-v1"], { revalidate: 21_600 },
 );
@@ -302,11 +326,35 @@ const getLiveNationPhilippines = unstable_cache(
   () => loadLiveNation(philippinesCalendar, "PH"), ["livenation-ph-v1"], { revalidate: 21_600 },
 );
 
+const promoterSources = {
+  eventcartel: getEventcartel,
+  liveNationTaiwan: getLiveNationTaiwan,
+  liveNationPhilippines: getLiveNationPhilippines,
+  parkLive: getParkLive,
+  palNorte: getPalNorte,
+  ehgLive: getEhgLive,
+};
+
+export async function getPromoterSnapshot() {
+  const sources = Object.entries(promoterSources);
+  const feeds = await Promise.allSettled(sources.map(([, load]) => load()));
+  const concerts: Concert[] = [];
+  const counts: Record<string, number | null> = {};
+  for (const [index, result] of feeds.entries()) {
+    const source = sources[index][0];
+    if (result.status === "fulfilled") {
+      const upcoming = filterUpcoming(result.value);
+      concerts.push(...upcoming);
+      counts[source] = upcoming.length;
+    } else {
+      counts[source] = null;
+    }
+  }
+  return { concerts, counts };
+}
+
 export async function getPromoterConcerts(): Promise<Concert[]> {
-  const feeds = await Promise.allSettled([
-    getEventcartel(), getLiveNationTaiwan(), getLiveNationPhilippines(), getParkLive(), getPalNorte(),
-  ]);
-  return filterUpcoming(feeds.flatMap((result) => result.status === "fulfilled" ? result.value : []));
+  return (await getPromoterSnapshot()).concerts;
 }
 
 export async function getSupplementalConcerts(): Promise<Concert[]> {

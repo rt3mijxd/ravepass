@@ -30,6 +30,7 @@ export interface ArtistSummary {
   slug: string;
   imageUrl: string;
   genre: string;
+  discoveryRank?: number;
 }
 
 export interface Artist extends ArtistSummary {

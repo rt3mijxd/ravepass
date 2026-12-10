@@ -156,20 +156,25 @@ export default function HomePage() {
   const totalConcerts = artistGroups.reduce((sum, g) => sum + g.concerts.length, 0);
   const visaLabel = (visa: VisaStatus) => t(`visa.${visa}` as Parameters<typeof t>[0], lang);
 
-  // Топовые мировые артисты в туре — берём из курируемого списка популярности
-  // (а не по числу концертов), отсекает трибьюты и случайные акты
   const topArtists = useMemo(() => {
-    const map = new Map<string, { name: string; slug: string; imageUrl: string; count: number; rank: number }>();
+    const map = new Map<string, { name: string; slug: string; imageUrl: string; count: number; rank: number; discovered: boolean }>();
     for (const c of allConcerts) {
       const s = c.artist.slug;
-      const rank = topArtistRank.get(s);
-      if (rank === undefined) continue; // не из списка мировых звёзд — пропускаем
+      const editorialRank = topArtistRank.get(s);
+      const rank = editorialRank ?? c.artist.discoveryRank;
+      if (rank === undefined) continue;
       let g = map.get(s);
-      if (!g) { g = { name: c.artist.name, slug: s, imageUrl: c.artist.imageUrl, count: 0, rank }; map.set(s, g); }
+      if (!g) {
+        g = { name: c.artist.name, slug: s, imageUrl: c.artist.imageUrl, count: 0, rank, discovered: editorialRank === undefined };
+        map.set(s, g);
+      }
       g.imageUrl ||= c.artist.imageUrl;
       g.count++;
     }
-    return Array.from(map.values()).sort((a, b) => a.rank - b.rank).slice(0, 12);
+    const ranked = [...map.values()].sort((a, b) => a.rank - b.rank);
+    const editorial = ranked.filter((artist) => !artist.discovered);
+    const discovered = ranked.filter((artist) => artist.discovered).slice(0, 2);
+    return [...editorial.slice(0, 10), ...discovered, ...editorial.slice(10)].slice(0, 12);
   }, [allConcerts]);
 
   const effectiveDiscoverTab = discoverTab === "artists" && !loading && topArtists.length === 0

@@ -157,20 +157,21 @@ function upcomingSince(): string {
 
 export async function searchEventsByCountry(
   countryCode: string,
-  options: { page?: number; size?: number; keyword?: string; sort?: string } = {},
+  options: { page?: number; size?: number; keyword?: string; onsaleSince?: string } = {},
 ): Promise<{ concerts: Concert[]; totalPages: number }> {
   if (!API_KEY) return { concerts: [], totalPages: 0 };
 
-  const { page = 0, size = 50, keyword, sort = "relevance,desc" } = options;
+  const { page = 0, size = 50, keyword, onsaleSince } = options;
   const params = new URLSearchParams({
     countryCode,
     classificationName: "music",
     size: String(size),
     page: String(page),
-    sort,
+    sort: "relevance,desc",
     startDateTime: upcomingSince(),
   });
   if (keyword) params.set("keyword", keyword);
+  if (onsaleSince) params.set("onsaleStartDateTime", onsaleSince);
 
   const data = await requestTicketmaster("events", params, 3600);
   return {
@@ -234,6 +235,11 @@ const featuredCountries = [
   "TR", "AE", "RS", "GE", "AM", "KZ", "TH", "IL", "MA",
   "UZ", "AZ", "CY", "PL", "DE", "SG", "PH", "TW",
 ];
+const additionalMarkets = [
+  "US", "CA", "MX", "BR", "CL", "AR", "GB", "IE", "FR", "ES", "IT", "NL",
+  "BE", "SE", "CZ", "AU", "NZ", "JP", "KR", "ZA",
+];
+const recentSaleMarkets = ["US", "CA", "MX", "BR", "GB", "DE", "FR", "ES", "TR", "AE", "SG", "AU"];
 
 async function discoverConcertsByCountry(countryCode: string): Promise<Concert[]> {
   const firstPage = await searchEventsByCountry(countryCode);
@@ -245,32 +251,70 @@ async function discoverConcertsByCountry(countryCode: string): Promise<Concert[]
 
 export async function fetchFeaturedConcerts(): Promise<Concert[]> {
   const artists = [...TOP_WORLD_ARTISTS, ...TOP_CIS_ARTISTS];
-  const queries = [
-    ...artists.map((name) => () => searchEventsByArtist(name)),
-    ...featuredCountries.map((code) => () => discoverConcertsByCountry(code)),
-  ];
-
+  const known = new Set(artists.map(canonicalArtistSlug));
+  const candidates = new Map<string, { name: string; markets: Set<string>; cities: Set<string> }>();
   const concerts = new Map<string, Concert>();
   let failedQueries = 0;
-  for (let i = 0; i < queries.length; i += 5) {
-    const results = await Promise.allSettled(queries.slice(i, i + 5).map((query) => query()));
-    for (const result of results) {
-      if (result.status === "rejected") {
-        failedQueries += 1;
-        continue;
-      }
-      for (const concert of result.value) {
-        const identity = `${concert.artist.slug}|${concert.id}`;
-        if (!concerts.has(identity)) concerts.set(identity, concert);
+  let totalQueries = 0;
+  function addConcert(concert: Concert) {
+    const identity = `${concert.artist.slug}|${concert.id}`;
+    if (!concerts.has(identity)) concerts.set(identity, concert);
+  }
+
+  async function collect(queries: (() => Promise<Concert[]>)[], accept: (concert: Concert) => void) {
+    totalQueries += queries.length;
+    for (let i = 0; i < queries.length; i += 5) {
+      const results = await Promise.allSettled(queries.slice(i, i + 5).map((query) => query()));
+      for (const result of results) {
+        if (result.status === "fulfilled") result.value.forEach(accept);
+        else failedQueries += 1;
       }
     }
   }
-  if (failedQueries > 0) {
-    if (concerts.size === 0) throw new Error("Ticketmaster catalog unavailable");
-    console.warn(`Ticketmaster catalog: ${failedQueries} of ${queries.length} queries failed`);
-  }
 
-  return [...concerts.values()].sort((a, b) => {
+  const onsaleSince = `${new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10)}T00:00:00Z`;
+  // Сначала проверяем рынки: артист может появиться в афише впервые.
+  await collect([
+    ...featuredCountries.map((code) => () => discoverConcertsByCountry(code)),
+    ...additionalMarkets.map((code) => async () => (await searchEventsByCountry(code)).concerts),
+    ...recentSaleMarkets.map((code) => async () => (await searchEventsByCountry(code, { size: 25, onsaleSince })).concerts),
+  ], (concert) => {
+    addConcert(concert);
+    const { slug, name } = concert.artist;
+    if (known.has(slug) || /\b(?:tribute|orchestra|karaoke|festival)\b/i.test(name)) return;
+    const candidate = candidates.get(slug) ?? { name, markets: new Set<string>(), cities: new Set<string>() };
+    candidate.markets.add(concert.countryCode);
+    candidate.cities.add(`${concert.countryCode}:${slugify(concert.city)}`);
+    candidates.set(slug, candidate);
+  });
+
+  const shortlist = [...candidates.entries()]
+    .filter(([, entry]) => entry.cities.size >= 2)
+    .sort(([aSlug, a], [bSlug, b]) =>
+      b.markets.size - a.markets.size || b.cities.size - a.cities.size || aSlug.localeCompare(bSlug),
+    ).slice(0, 12);
+  const discoveredRanks = new Map<string, number>();
+  const tourMarkets = new Map(shortlist.map(([slug, entry]) => [slug, entry.markets]));
+  await collect([
+    ...shortlist.map(([, entry]) => () => searchEventsByArtist(entry.name)),
+    ...artists.map((name) => () => searchEventsByArtist(name)),
+  ], (concert) => {
+    addConcert(concert);
+    tourMarkets.get(concert.artist.slug)?.add(concert.countryCode);
+  });
+  shortlist.forEach(([slug], rank) => {
+    if ((tourMarkets.get(slug)?.size ?? 0) >= 2) discoveredRanks.set(slug, rank);
+  });
+
+  if (failedQueries && concerts.size === 0) throw new Error("Ticketmaster catalog unavailable");
+  console.info("Ticketmaster catalog refreshed", {
+    concerts: concerts.size, discoveredTours: discoveredRanks.size, failedQueries, totalQueries,
+  });
+
+  return [...concerts.values()].map((concert) => {
+    const discoveryRank = discoveredRanks.get(concert.artist.slug);
+    return discoveryRank === undefined ? concert : { ...concert, artist: { ...concert.artist, discoveryRank } };
+  }).sort((a, b) => {
     const priority = Number(topArtistSlugs.has(b.artist.slug)) - Number(topArtistSlugs.has(a.artist.slug));
     return priority || a.date.localeCompare(b.date);
   });

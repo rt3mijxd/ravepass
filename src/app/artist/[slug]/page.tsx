@@ -5,6 +5,8 @@ import { concertLocation } from "@/lib/country-label";
 import { use, useState, useMemo, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import DetailPageLayout from "@/components/DetailPageLayout";
+import { ArtistPageSkeleton } from "@/components/DetailPageSkeleton";
 import { getVisaStatus, isVisaFree } from "@/data/visas";
 import { findFlightRoute } from "@/data/flights";
 import SearchableSelect from "@/components/SearchableSelect";
@@ -27,6 +29,10 @@ function unslugify(slug: string): string {
 
 export default function ArtistPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
+  return <ArtistDetails key={slug} slug={slug} />;
+}
+
+function ArtistDetails({ slug }: { slug: string }) {
   const { lang, currency, passport, setPassport, originCity, setOriginCity } = useSettings();
   const quotes = usePriceQuotes();
   const [concerts, setConcerts] = useState<Concert[]>([]);
@@ -40,8 +46,9 @@ export default function ArtistPage({ params }: { params: Promise<{ slug: string 
   const cityOpts = getCityOptions(lang);
 
   useEffect(() => {
+    const controller = new AbortController();
     const artistName = unslugify(slug);
-    fetch(`/api/artist?name=${encodeURIComponent(artistName)}`)
+    fetch(`/api/artist?name=${encodeURIComponent(artistName)}`, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error("Could not load artist concerts");
         return res.json();
@@ -54,8 +61,9 @@ export default function ArtistPage({ params }: { params: Promise<{ slug: string 
           setArtistInfo(data.artist);
         }
       })
-      .catch(() => setCatalogError(true))
-      .finally(() => setLoading(false));
+      .catch(() => { if (!controller.signal.aborted) setCatalogError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, [slug]);
 
   // Концерты с учётом фильтров «без визы» и «прямые рейсы»
@@ -85,37 +93,7 @@ export default function ArtistPage({ params }: { params: Promise<{ slug: string 
 
   const displayName = artistInfo?.name || unslugify(slug);
 
-  if (loading) {
-    return (
-      <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
-        {/* Профиль */}
-        <div className="flex gap-5 items-start">
-          <div className="skeleton w-24 h-24 rounded-xl flex-shrink-0" />
-          <div className="space-y-2 pt-2 flex-1">
-            <div className="skeleton h-6 w-1/2 rounded" />
-            <div className="skeleton h-4 w-1/4 rounded" />
-          </div>
-        </div>
-        <div className="skeleton h-11 w-full sm:w-56 rounded-xl" />
-        <div className="grid grid-cols-2 gap-3">
-          <div className="skeleton h-11 rounded-xl" />
-          <div className="skeleton h-11 rounded-xl" />
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="grid grid-cols-2 sm:grid-cols-1 gap-3">
-            <div className="skeleton h-20 rounded-xl" />
-            <div className="skeleton h-20 rounded-xl" />
-          </div>
-          <div className="skeleton rounded-xl" style={{ aspectRatio: "460/230" }} />
-        </div>
-        <div className="space-y-3">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="skeleton h-20 rounded-xl" />
-          ))}
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <ArtistPageSkeleton lang={lang} />;
 
   if (concerts.length === 0 && !artistInfo) {
     return (
@@ -138,10 +116,9 @@ export default function ArtistPage({ params }: { params: Promise<{ slug: string 
   const genre = artistInfo?.genre || concerts[0]?.artist.genre;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-4 py-5 sm:space-y-5 sm:py-7">
-      <Link href="/" className="rp-button">{t("nav.back_all", lang)}</Link>
-
-      <header className="rp-panel rp-page-hero p-4 sm:p-7">
+    <DetailPageLayout kind="artist"
+      back={<Link href="/" className="rp-button">{t("nav.back_all", lang)}</Link>}
+      hero={
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-4 sm:gap-5">
             {image ? (
@@ -159,9 +136,8 @@ export default function ArtistPage({ params }: { params: Promise<{ slug: string 
           </div>
           <SubscribeButton artistSlug={slug} artistName={displayName} passport={passport} originCity={originCity} />
         </div>
-      </header>
-
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(265px,320px)]">
+      }
+      aside={<ArtistMiniMap countryCodes={countryCodes} lang={lang} />}>
         <section className="min-w-0 space-y-3">
           <div className="rp-panel space-y-3 p-4">
             <div className="grid grid-cols-2 gap-3">
@@ -236,8 +212,6 @@ export default function ArtistPage({ params }: { params: Promise<{ slug: string 
             );
           })}
         </section>
-        <ArtistMiniMap countryCodes={countryCodes} lang={lang} />
-      </div>
-    </div>
+    </DetailPageLayout>
   );
 }

@@ -65,7 +65,7 @@ export default function ArtistMiniMap({ countryCodes, lang }: { countryCodes: st
       {unavailable ? (
         <p role="status" className="text-xs text-zinc-600 dark:text-zinc-300">{t("map.unavailable", lang)}</p>
       ) : features.length === 0 ? (
-        <div className="skeleton w-full rounded-lg" style={{ aspectRatio: `${W}/${H}` }} />
+        <div className="skeleton aspect-[2/1] max-h-40 w-full rounded-lg" aria-hidden="true" />
       ) : (
         <svg aria-hidden="true" viewBox={`0 0 ${W} ${H}`} className="h-auto max-h-40 w-full">
           {features.map((f, i) => {

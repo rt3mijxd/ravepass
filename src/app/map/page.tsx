@@ -13,6 +13,7 @@ import { getVisaStatus, isVisaFree } from "@/data/visas";
 import { findFlightRoute } from "@/data/flights";
 import { numericToAlpha2, WORLD_ATLAS_URL } from "@/lib/geo";
 import SearchableSelect from "@/components/SearchableSelect";
+import { FieldSkeleton } from "@/components/DetailPageSkeleton";
 import { useSettings } from "@/components/SettingsContext";
 import { t, pluralizeI18n } from "@/lib/i18n";
 import { getPassportOptions } from "@/data/passports";
@@ -256,12 +257,14 @@ export default function MapPage() {
             <SearchableSelect label={t("filter.origin_city", lang)} options={cityOpts} value={originCity}
               onChange={setOriginCity} searchPlaceholder={t("filter.find_city", lang)} />
             <div className="col-span-2 min-w-0 sm:col-span-1">
-              <SearchableSelect label={t("filter.country", lang)} options={countryOptions} value={selected ?? ""}
-                onChange={(code) => {
-                  if (!code) resetView();
-                  else selectCountry(code, features.find((feature) => numericToAlpha2[Number(feature.id)] === code));
-                }}
-                searchPlaceholder={t("filter.find_country", lang)} />
+              {loading ? <FieldSkeleton label={t("filter.country", lang)} /> : (
+                <SearchableSelect label={t("filter.country", lang)} options={countryOptions} value={selected ?? ""}
+                  onChange={(code) => {
+                    if (!code) resetView();
+                    else selectCountry(code, features.find((feature) => numericToAlpha2[Number(feature.id)] === code));
+                  }}
+                  searchPlaceholder={t("filter.find_country", lang)} />
+              )}
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -274,21 +277,23 @@ export default function MapPage() {
       </header>
 
       {catalogError && <p role="status" className="text-sm text-zinc-500">{t("empty.catalog_unavailable", lang)}</p>}
+      {loading && <p role="status" className="sr-only">{t("loading.map", lang)}</p>}
 
       {/* Карта */}
       <div
         ref={containerRef}
+        aria-busy={loading}
         className="rp-panel relative select-none overflow-hidden"
       >
         {loading ? (
-          <div className="skeleton w-full" style={{ aspectRatio: `${MAP_W}/${MAP_H}` }} />
+          <div aria-hidden="true" className="skeleton block w-full" style={{ aspectRatio: `${MAP_W}/${MAP_H}` }} />
         ) : mapError ? (
           <p role="status" className="px-5 py-10 text-center text-sm text-zinc-600 dark:text-zinc-300">{t("map.unavailable", lang)}</p>
         ) : (
           <svg
             ref={svgRef}
             viewBox={`0 0 ${MAP_W} ${MAP_H}`}
-            className="w-full h-auto cursor-grab active:cursor-grabbing touch-none"
+            className="block h-auto w-full cursor-grab touch-none active:cursor-grabbing"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
@@ -386,7 +391,12 @@ export default function MapPage() {
 
         </div>
 
-      {!loading && !mapError && (
+      {loading ? (
+        <div aria-hidden="true" className="flex justify-end gap-2">
+          <div className="skeleton size-11 rounded-xl" />
+          <div className="skeleton size-11 rounded-xl" />
+        </div>
+      ) : !mapError && (
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" aria-label={t("map.zoom_in", lang)} onClick={() => zoomBy(1.5)}
             className="rp-button min-w-11 px-2 text-base">+</button>

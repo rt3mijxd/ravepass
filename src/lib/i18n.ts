@@ -31,6 +31,10 @@ const translations = {
 
   // Фильтры
   "filter.passport": { ru: "Паспорт", en: "Passport" },
+  "loading.artist": { ru: "Загружаем страницу артиста", en: "Loading artist page" },
+  "loading.concert": { ru: "Загружаем страницу концерта", en: "Loading concert page" },
+  "loading.concerts": { ru: "Загружаем концерты", en: "Loading concerts" },
+  "loading.map": { ru: "Загружаем карту концертов", en: "Loading concert map" },
   "filter.origin_city": { ru: "Город вылета", en: "Departure city" },
   "filter.country": { ru: "Страна", en: "Country" },
   "filter.all_countries": { ru: "Все страны", en: "All countries" },

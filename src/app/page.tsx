@@ -305,9 +305,11 @@ export default function HomePage() {
           <div className="flex gap-4 overflow-x-auto px-1 py-2 -mx-1 scrollbar-hide">
             {loading
               ? Array.from({ length: 10 }).map((_, i) => (
-                  <div key={i} className="flex-shrink-0 w-[72px] flex flex-col items-center gap-2">
-                    <div className="skeleton w-16 h-16 rounded-full" />
-                    <div className="skeleton h-3 w-14 rounded" />
+                  <div key={i} aria-hidden="true" className="w-[72px] shrink-0 text-center">
+                    <div className="skeleton mx-auto size-16 rounded-full" />
+                    <div className="mx-auto mt-1.5 flex h-4 w-14 items-center">
+                      <div className="skeleton h-3 w-full rounded" />
+                    </div>
                   </div>
                 ))
               : topArtists.map((a) => (
@@ -324,7 +326,7 @@ export default function HomePage() {
                 ))}
           </div>
         ) : (
-          <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide">
+          <div className={`flex items-start gap-3 overflow-x-auto pb-2 scrollbar-hide ${discoverTab === "artists" ? "min-h-[102px]" : ""}`}>
             {popularDestinations.map((dest) => (
               <button key={dest.city}
                 onClick={() => setCountryFilter(countryFilter === dest.countryCode ? "" : dest.countryCode)}
@@ -352,16 +354,10 @@ export default function HomePage() {
           </span>
         </h2>
 
-        {showResultsLoading && (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <ArtistCardSkeleton key={i} />
-            ))}
-          </div>
-        )}
+        {showResultsLoading && <p role="status" className="sr-only">{t("loading.concerts", lang)}</p>}
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {artistGroups.map((group) => {
+        <div aria-busy={showResultsLoading} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {showResultsLoading ? Array.from({ length: 6 }, (_, index) => <ArtistCardSkeleton key={index} />) : artistGroups.map((group) => {
             const visaFreeConcerts = group.concerts.filter(({ visa }) => isVisaFree(visa));
             const visaRequiredConcerts = group.concerts.filter(({ visa }) => !isVisaFree(visa));
             const sorted = [...visaFreeConcerts, ...visaRequiredConcerts];

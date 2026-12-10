@@ -5,6 +5,8 @@ import { concertLocation } from "@/lib/country-label";
 import { use, useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import DetailPageLayout from "@/components/DetailPageLayout";
+import { ConcertPageSkeleton } from "@/components/DetailPageSkeleton";
 import { track } from "@vercel/analytics";
 import { getVisaStatus, getVisaDetails, getVerifiedVisaRule, VISA_LAST_UPDATED } from "@/data/visas";
 import { findFlightRoute, getAviasalesUrl } from "@/data/flights";
@@ -29,6 +31,10 @@ const visaStyles: Record<VisaStatus, { box: string; text: string }> = {
 
 export default function ConcertPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  return <ConcertDetails key={id} id={id} />;
+}
+
+function ConcertDetails({ id }: { id: string }) {
   const { lang, currency, passport, setPassport, originCity, setOriginCity } = useSettings();
   const quotes = usePriceQuotes();
   const [concert, setConcert] = useState<Concert | null>(null);
@@ -39,38 +45,20 @@ export default function ConcertPage({ params }: { params: Promise<{ id: string }
   const cityOpts = getCityOptions(lang);
 
   useEffect(() => {
-    fetch(`/api/concert/${encodeURIComponent(id)}`)
+    const controller = new AbortController();
+    fetch(`/api/concert/${encodeURIComponent(id)}`, { signal: controller.signal })
       .then((res) => {
         if (res.status === 404) return null;
         if (!res.ok) throw new Error("Could not load concert");
         return res.json();
       })
       .then((data) => setConcert(data))
-      .catch(() => setCatalogError(true))
-      .finally(() => setLoading(false));
+      .catch(() => { if (!controller.signal.aborted) setCatalogError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, [id]);
 
-  if (loading) {
-    return (
-      <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
-        {/* Шапка */}
-        <div className="flex gap-5 items-start">
-          <div className="skeleton w-24 h-24 rounded-xl flex-shrink-0" />
-          <div className="space-y-2 pt-2 flex-1">
-            <div className="skeleton h-6 w-1/2 rounded" />
-            <div className="skeleton h-4 w-2/3 rounded" />
-            <div className="skeleton h-4 w-1/3 rounded" />
-          </div>
-        </div>
-        <div className="skeleton h-40 rounded-xl" />
-        <div className="skeleton h-28 rounded-xl" />
-        <div className="flex flex-col sm:flex-row gap-3">
-          <div className="skeleton h-12 flex-1 rounded-xl" />
-          <div className="skeleton h-12 flex-1 rounded-xl" />
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <ConcertPageSkeleton lang={lang} />;
 
   if (!concert) {
     return (
@@ -104,45 +92,75 @@ export default function ConcertPage({ params }: { params: Promise<{ id: string }
   const ticketLabel = concert.soldOut ? "concert.sold_out" : promoterListing ? "concert.organizer_details" : "concert.buy_tickets";
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 px-4 py-5 sm:space-y-5 sm:py-7">
-      <Link href={"/artist/" + encodeURIComponent(concert.artist.slug)} className="rp-button">
-        ← {t("concert.all_concerts_by", lang)} {concert.artist.name}
-      </Link>
+    <DetailPageLayout kind="concert"
+      back={
+        <Link href={"/artist/" + encodeURIComponent(concert.artist.slug)} className="rp-button">
+          ← {t("concert.all_concerts_by", lang)} {concert.artist.name}
+        </Link>
+      }
+      hero={
+        <div className="space-y-4">
+          <div className="flex items-start gap-4 sm:gap-5">
+            {concert.artist.imageUrl ? (
+              <Image src={concert.artist.imageUrl} alt="" width={112} height={112}
+                className="size-20 shrink-0 rounded-2xl border border-white/10 object-cover sm:size-28" loading="eager" unoptimized />
+            ) : (
+              <div aria-hidden="true" className="grid size-20 shrink-0 place-items-center rounded-2xl bg-orange-500/10 text-3xl text-orange-700 sm:size-28 dark:text-orange-300">♪</div>
+            )}
+            <div className="min-w-0 wrap-anywhere">
+              <h1 className="text-[clamp(1.8rem,5vw,3rem)] leading-tight font-bold tracking-[-0.045em]">{concert.artist.name}</h1>
+              <p className="mt-1 text-sm font-medium sm:text-base">
+                {dateFormatted}{concert.time ? `, ${concert.time.slice(0, 5)}` : ""}
+              </p>
+              <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
+                {concertLocation(concert, lang)}{concert.venue ? ` · ${concert.venue}` : ""}
+              </p>
+            </div>
+          </div>
 
-      <header className="rp-panel rp-page-hero space-y-4 p-4 sm:p-7">
-        <div className="flex items-start gap-4 sm:gap-5">
-          {concert.artist.imageUrl ? (
-            <Image src={concert.artist.imageUrl} alt="" width={112} height={112}
-              className="size-20 shrink-0 rounded-2xl border border-white/10 object-cover sm:size-28" loading="eager" unoptimized />
-          ) : (
-            <div aria-hidden="true" className="grid size-20 shrink-0 place-items-center rounded-2xl bg-orange-500/10 text-3xl text-orange-700 sm:size-28 dark:text-orange-300">♪</div>
-          )}
-          <div className="min-w-0 wrap-anywhere">
-            <h1 className="text-[clamp(1.8rem,5vw,3rem)] leading-tight font-bold tracking-[-0.045em]">{concert.artist.name}</h1>
-            <p className="mt-1 text-sm font-medium sm:text-base">
-              {dateFormatted}{concert.time ? `, ${concert.time.slice(0, 5)}` : ""}
-            </p>
-            <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
-              {concertLocation(concert, lang)}{concert.venue ? ` · ${concert.venue}` : ""}
-            </p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            {concert.ticketUrl && (
+              <a href={concert.ticketUrl} target="_blank" rel="noopener noreferrer"
+                onClick={() => track("buy_tickets", { artist: concert.artist.name, city: concert.city, country: concert.countryCode })}
+                className={concert.soldOut ? "rp-button" : "rp-focus inline-flex min-h-11 items-center justify-center rounded-xl bg-orange-700 px-5 py-2 text-sm font-semibold text-white hover:bg-orange-800 dark:bg-orange-400 dark:text-zinc-950 dark:hover:bg-orange-300"}>
+                {t(ticketLabel, lang)}
+              </a>
+            )}
+            <a href={getAviasalesUrl(originCity, concert.city, concert.date)} target="_blank" rel="noopener noreferrer"
+              onClick={() => track("find_flights", { origin: originCity, city: concert.city, country: concert.countryCode })}
+              className="rp-button">{t("concert.find_flights", lang)}</a>
           </div>
         </div>
-
-        <div className="flex flex-col gap-2 sm:flex-row">
-          {concert.ticketUrl && (
-            <a href={concert.ticketUrl} target="_blank" rel="noopener noreferrer"
-              onClick={() => track("buy_tickets", { artist: concert.artist.name, city: concert.city, country: concert.countryCode })}
-              className={concert.soldOut ? "rp-button" : "rp-focus inline-flex min-h-11 items-center justify-center rounded-xl bg-orange-700 px-5 py-2 text-sm font-semibold text-white hover:bg-orange-800 dark:bg-orange-400 dark:text-zinc-950 dark:hover:bg-orange-300"}>
-              {t(ticketLabel, lang)}
+      }
+      aside={
+        <section className="rp-panel space-y-4 p-4 sm:p-5">
+          <h2 className="text-lg font-semibold tracking-tight">{t("concert.budget", lang)}</h2>
+          <dl className="space-y-3 text-sm">
+            <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
+              <dt className="text-zinc-600 dark:text-zinc-400">{t("concert.ticket", lang)}</dt>
+              <dd className="text-right font-medium">{ticketMin ? formatPriceRange(ticketMin, ticketMax, lang) : t("concert.price_tbd", lang)}</dd>
+            </div>
+            {flightMin && (
+              <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
+                <dt className="text-zinc-600 dark:text-zinc-400">{t("concert.flight", lang)} ({originCityName} → {concert.city})</dt>
+                <dd className="text-right font-medium">{formatPriceRange(flightMin, flightMax, lang)}</dd>
+              </div>
+            )}
+            {total && (
+              <div className="flex justify-between gap-3 border-t border-zinc-200 pt-3 font-semibold dark:border-zinc-700">
+                <dt>{t("concert.total_from", lang)}</dt>
+                <dd>{formatMoney(total, lang)}</dd>
+              </div>
+            )}
+          </dl>
+          {converted && quotes && (
+            <a href="https://frankfurter.dev/" target="_blank" rel="noopener noreferrer"
+              className="rp-focus inline-block text-xs text-zinc-600 underline underline-offset-2 dark:text-zinc-400">
+              {t("concert.rates", lang)} · {formatConcertDate({ date: quotes.date }, lang, { day: "numeric", month: "short", year: "numeric" })}
             </a>
           )}
-          <a href={getAviasalesUrl(originCity, concert.city, concert.date)} target="_blank" rel="noopener noreferrer"
-            onClick={() => track("find_flights", { origin: originCity, city: concert.city, country: concert.countryCode })}
-            className="rp-button">{t("concert.find_flights", lang)}</a>
-        </div>
-      </header>
-
-      <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        </section>
+      }>
         <section className="rp-panel space-y-4 p-4 sm:p-5">
           <h2 className="text-lg font-semibold tracking-tight">{t("concert.your_trip", lang)}</h2>
           <div className="grid grid-cols-2 gap-3">
@@ -179,35 +197,6 @@ export default function ConcertPage({ params }: { params: Promise<{ id: string }
               className="rp-focus text-orange-700 underline underline-offset-2 dark:text-orange-300">{t("concert.verify_entry", lang)}</a>
           </p>
         </section>
-
-        <section className="rp-panel space-y-4 p-4 sm:p-5">
-          <h2 className="text-lg font-semibold tracking-tight">{t("concert.budget", lang)}</h2>
-          <dl className="space-y-3 text-sm">
-            <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
-              <dt className="text-zinc-600 dark:text-zinc-400">{t("concert.ticket", lang)}</dt>
-              <dd className="text-right font-medium">{ticketMin ? formatPriceRange(ticketMin, ticketMax, lang) : t("concert.price_tbd", lang)}</dd>
-            </div>
-            {flightMin && (
-              <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
-                <dt className="text-zinc-600 dark:text-zinc-400">{t("concert.flight", lang)} ({originCityName} → {concert.city})</dt>
-                <dd className="text-right font-medium">{formatPriceRange(flightMin, flightMax, lang)}</dd>
-              </div>
-            )}
-            {total && (
-              <div className="flex justify-between gap-3 border-t border-zinc-200 pt-3 font-semibold dark:border-zinc-700">
-                <dt>{t("concert.total_from", lang)}</dt>
-                <dd>{formatMoney(total, lang)}</dd>
-              </div>
-            )}
-          </dl>
-          {converted && quotes && (
-            <a href="https://frankfurter.dev/" target="_blank" rel="noopener noreferrer"
-              className="rp-focus inline-block text-xs text-zinc-600 underline underline-offset-2 dark:text-zinc-400">
-              {t("concert.rates", lang)} · {formatConcertDate({ date: quotes.date }, lang, { day: "numeric", month: "short", year: "numeric" })}
-            </a>
-          )}
-        </section>
-      </div>
-    </div>
+    </DetailPageLayout>
   );
 }

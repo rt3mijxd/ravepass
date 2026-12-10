@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import type { Concert } from "@/types";
 import { slugify } from "@/lib/slug";
 import { countryLabel } from "@/lib/country-label";
@@ -189,13 +190,16 @@ export async function searchEventsByArtist(name: string): Promise<Concert[]> {
   const slug = canonicalArtistSlug(name);
   const artistName = artistQueries.get(slug) ?? name;
   if (!API_KEY || !slug) return [];
+  return readArtistConcerts(slug, artistName, upcomingSince());
+}
 
+// Храним нормализованную афишу вместо тяжёлых ответов с полным лайнапом площадок.
+const readArtistConcerts = unstable_cache(async (slug: string, artistName: string, startsAfter: string): Promise<Concert[]> => {
   const params = new URLSearchParams({ keyword: artistName, classificationName: "music", size: "25" });
   const attractions = await requestTicketmaster("attractions", params, 604_800);
   const artist = attractions._embedded?.attractions?.find((item) => canonicalArtistSlug(item.name) === slug);
   const concerts = new Map<string, Concert>();
   const pageSize = 200;
-  const startsAfter = upcomingSince();
 
   for (let page = 0; page * pageSize < 1000; page++) {
     const query = new URLSearchParams({
@@ -208,7 +212,7 @@ export async function searchEventsByArtist(name: string): Promise<Concert[]> {
     if (artist) query.set("attractionId", artist.id);
     else query.set("keyword", artistName);
 
-    const data = await requestTicketmaster("events", query, 3600);
+    const data = await requestTicketmaster("events", query, 0);
     for (const event of data._embedded?.events ?? []) {
       const matchingArtist = artist ?? event._embedded?.attractions?.find((item) => canonicalArtistSlug(item.name) === slug);
       // При поиске по тексту проверяем исполнителя во всём лайнапе.
@@ -221,7 +225,7 @@ export async function searchEventsByArtist(name: string): Promise<Concert[]> {
   }
 
   return [...concerts.values()];
-}
+}, ["ticketmaster-artist-concerts-v1"], { revalidate: 3600 });
 
 const topArtistSlugs = new Set(TOP_WORLD_ARTISTS.map(slugify));
 

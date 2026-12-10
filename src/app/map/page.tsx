@@ -197,19 +197,24 @@ export default function MapPage() {
     });
   };
 
-  // Зум к стране + выбор её для списка концертов
-  const selectCountry = (f: CountryFeature, a2: string) => {
-    if (!a2 || !activeStats.get(a2)) return;
-    const [[x0, y0], [x1, y1]] = path.bounds(f);
-    const w = Math.max(x1 - x0, 1);
-    const h = Math.max(y1 - y0, 1);
-    const cx = (x0 + x1) / 2;
-    const cy = (y0 + y1) / 2;
-    const k = Math.max(1, Math.min(8, 0.55 * Math.min(MAP_W / w, MAP_H / h)));
-    setTf({ k, x: MAP_W / 2 - cx * k, y: MAP_H / 2 - cy * k });
-    setSelected(a2);
+  const selectCountry = (code: string, country?: CountryFeature) => {
+    if (!activeStats.has(code)) return;
+    if (country) {
+      const [[x0, y0], [x1, y1]] = path.bounds(country);
+      const w = Math.max(x1 - x0, 1);
+      const h = Math.max(y1 - y0, 1);
+      const cx = (x0 + x1) / 2;
+      const cy = (y0 + y1) / 2;
+      const k = Math.max(1, Math.min(8, 0.55 * Math.min(MAP_W / w, MAP_H / h)));
+      setTf({ k, x: MAP_W / 2 - cx * k, y: MAP_H / 2 - cy * k });
+    }
+    setSelected(code);
     setHovered(null);
-    requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+    requestAnimationFrame(() => {
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      panelRef.current?.focus({ preventScroll: true });
+      panelRef.current?.scrollIntoView({ behavior: reducedMotion ? "instant" : "smooth", block: "nearest" });
+    });
   };
 
   const zoomBy = (factor: number) => {
@@ -227,62 +232,53 @@ export default function MapPage() {
   const hoveredVisa = hovered?.a2 ? getVisaStatus(hovered.a2, passport) : null;
   const selectedName = selected ? countryLabel(selected, lang, selected) : "";
 
+  const countryOptions = [
+    { value: "", label: t("filter.all_countries", lang) },
+    ...[...new Set([...activeStats.keys(), ...(selected ? [selected] : [])])]
+      .map((code) => ({ value: code, label: countryLabel(code, lang, code) }))
+      .sort((a, b) => a.label.localeCompare(b.label, lang)),
+  ];
+
   return (
-    <div className="max-w-7xl mx-auto px-4 py-6 space-y-5">
-      {/* Назад */}
-      <Link href="/" className="inline-flex items-center gap-1 text-sm text-zinc-500 dark:text-zinc-400 hover:text-orange-500 dark:hover:text-orange-400 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-1.5 transition-colors">
-        {t("nav.back_home", lang)}
-      </Link>
+    <div className="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:space-y-5 sm:py-7">
+      <Link href="/" className="rp-button">{t("nav.back_home", lang)}</Link>
 
-      <div>
-        <h1 className="text-2xl font-bold">{t("map.title", lang)}</h1>
-        <p className="text-sm text-zinc-400 dark:text-zinc-500 mt-1 max-w-xl">{t("map.subtitle", lang)}</p>
-      </div>
+      <header className="rp-panel rp-page-hero space-y-4 p-4 sm:p-7">
+        <div>
+          <h1 className="text-[clamp(1.8rem,5vw,3rem)] leading-tight font-bold tracking-[-0.045em]">{t("map.title", lang)}</h1>
+          <p className="mt-1.5 max-w-xl text-sm text-zinc-600 dark:text-zinc-300">{t("map.subtitle", lang)}</p>
+        </div>
 
-      {/* Фильтры в один ряд над картой */}
-      <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-        <div className="grid grid-cols-2 gap-3 sm:max-w-md sm:flex-1">
-          <SearchableSelect
-            label={t("filter.passport", lang)}
-            options={passportOpts}
-            value={passport}
-            onChange={setPassport}
-            searchPlaceholder={lang === "ru" ? "Поиск паспорта..." : "Search passport..."}
-          />
-          <SearchableSelect
-            label={t("filter.origin_city", lang)}
-            options={cityOpts}
-            value={originCity}
-            onChange={setOriginCity}
-            searchPlaceholder={lang === "ru" ? "Поиск города..." : "Search city..."}
-          />
-        </div>
-        <div className="flex items-center gap-4 text-sm sm:pb-2.5">
-          <label className="flex items-center gap-2 cursor-pointer select-none">
-            <div className="relative">
-              <input type="checkbox" checked={visaFreeOnly} onChange={(e) => setVisaFreeOnly(e.target.checked)} className="sr-only peer" />
-              <div className="w-8 h-5 bg-zinc-300 dark:bg-zinc-700 rounded-full peer-checked:bg-orange-500 transition-colors" />
-              <div className="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full peer-checked:translate-x-3 transition-transform" />
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <SearchableSelect label={t("filter.passport", lang)} options={passportOpts} value={passport}
+              onChange={setPassport} searchPlaceholder={t("filter.find_passport", lang)} />
+            <SearchableSelect label={t("filter.origin_city", lang)} options={cityOpts} value={originCity}
+              onChange={setOriginCity} searchPlaceholder={t("filter.find_city", lang)} />
+            <div className="col-span-2 min-w-0 sm:col-span-1">
+              <SearchableSelect label={t("filter.country", lang)} options={countryOptions} value={selected ?? ""}
+                onChange={(code) => {
+                  if (!code) resetView();
+                  else selectCountry(code, features.find((feature) => numericToAlpha2[Number(feature.id)] === code));
+                }}
+                searchPlaceholder={t("filter.find_country", lang)} />
             </div>
-            {t("map.visa_free_only", lang)}
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer select-none">
-            <div className="relative">
-              <input type="checkbox" checked={directOnly} onChange={(e) => setDirectOnly(e.target.checked)} className="sr-only peer" />
-              <div className="w-8 h-5 bg-zinc-300 dark:bg-zinc-700 rounded-full peer-checked:bg-orange-500 transition-colors" />
-              <div className="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full peer-checked:translate-x-3 transition-transform" />
-            </div>
-            {t("filter.direct_flights", lang)}
-          </label>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="rp-visa-chip" aria-pressed={visaFreeOnly}
+              onClick={() => setVisaFreeOnly(!visaFreeOnly)}>{t("filter.visa_free", lang)}</button>
+            <button type="button" className="rp-chip" aria-pressed={directOnly}
+              onClick={() => setDirectOnly(!directOnly)}>{t("filter.direct_flights", lang)}</button>
+          </div>
         </div>
-      </div>
+      </header>
 
       {catalogError && <p role="status" className="text-sm text-zinc-500">{t("empty.catalog_unavailable", lang)}</p>}
 
       {/* Карта */}
       <div
         ref={containerRef}
-        className="relative bg-zinc-50 dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden select-none"
+        className="rp-panel relative select-none overflow-hidden"
       >
         {loading ? (
           <div className="skeleton w-full" style={{ aspectRatio: `${MAP_W}/${MAP_H}` }} />
@@ -321,7 +317,7 @@ export default function MapPage() {
                     className={`${isSelected ? "stroke-zinc-900 dark:stroke-white" : "stroke-white dark:stroke-zinc-950"} transition-[fill-opacity] duration-100 ${stats ? "cursor-pointer" : ""}`}
                     onMouseMove={(e) => handleHover(e, fid, a2, name)}
                     onMouseLeave={() => setHovered(null)}
-                    onClick={() => { if (movedRef.current) return; selectCountry(f, a2); }}
+                    onClick={() => { if (movedRef.current) return; selectCountry(a2, f); }}
                   />
                 );
               })}
@@ -388,20 +384,22 @@ export default function MapPage() {
           </div>
         )}
 
-        {/* Кнопки зума */}
-        {!loading && (
-          <div className="absolute bottom-3 right-3 flex flex-col gap-1.5">
-            <button onClick={() => zoomBy(1.5)} className="w-8 h-8 flex items-center justify-center rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 shadow hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors font-semibold">+</button>
-            <button onClick={() => zoomBy(1 / 1.5)} className="w-8 h-8 flex items-center justify-center rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 shadow hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors font-semibold">−</button>
-            {(tf.k > 1 || selected) && (
-              <button onClick={resetView} className="w-8 h-8 flex items-center justify-center rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 shadow hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors text-xs" title={t("map.reset", lang)}>⟲</button>
-            )}
-          </div>
-        )}
-      </div>
+        </div>
+
+      {!loading && !mapError && (
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" aria-label={t("map.zoom_in", lang)} onClick={() => zoomBy(1.5)}
+            className="rp-button min-w-11 px-2 text-base">+</button>
+          <button type="button" aria-label={t("map.zoom_out", lang)} onClick={() => zoomBy(1 / 1.5)}
+            className="rp-button min-w-11 px-2 text-base">−</button>
+          {(tf.k > 1 || selected) && (
+            <button type="button" onClick={resetView} className="rp-button">{t("map.reset", lang)}</button>
+          )}
+        </div>
+      )}
 
       {/* Легенда под картой */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+      <div className="rp-panel flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-xs">
         {(Object.keys(visaColors) as VisaStatus[]).map((status) => (
           <span key={status} className="flex items-center gap-1.5">
             <span className="w-3 h-3 rounded-sm inline-block" style={{ backgroundColor: visaColors[status] }} />
@@ -413,15 +411,15 @@ export default function MapPage() {
 
       {/* Список концертов выбранной страны */}
       {selected && (
-        <div ref={panelRef} className="bg-zinc-50 dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-5 space-y-4">
+        <div ref={panelRef} tabIndex={-1} aria-labelledby="map-country-heading" className="rp-focus rp-panel space-y-4 p-4 sm:p-5">
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold text-lg">
+            <h2 id="map-country-heading" className="text-lg font-semibold tracking-tight">
               {t("map.concerts_in", lang)} {selectedName}
               <span className="text-zinc-500 font-normal text-sm ml-2">
                 ({selectedGroups.reduce((s, g) => s + g.concerts.length, 0)})
               </span>
             </h2>
-            <button onClick={() => setSelected(null)} className="text-sm text-zinc-500 hover:text-orange-500 transition-colors">
+            <button type="button" onClick={resetView} className="rp-button shrink-0">
               {t("map.close", lang)} ✕
             </button>
           </div>
@@ -435,7 +433,7 @@ export default function MapPage() {
                 const remaining = g.concerts.length - preview.length;
                 return (
                   <div key={g.slug} className="bg-white dark:bg-zinc-800/50 rounded-lg border border-zinc-200 dark:border-zinc-800 p-3">
-                    <a href={`/artist/${g.slug}`} className="flex items-center gap-2.5 group">
+                    <a href={`/artist/${g.slug}`} className="rp-focus group flex min-h-11 items-center gap-2.5 rounded-lg">
                       {g.imageUrl ? (
                         <Image src={g.imageUrl} alt={g.name} width={40} height={40}
                           className="w-10 h-10 rounded-lg object-cover flex-shrink-0" unoptimized />
@@ -451,7 +449,7 @@ export default function MapPage() {
                     </a>
                     <div className="mt-2 space-y-1">
                       {preview.map((c) => (
-                        <a key={c.id} href={`/concert/${c.id}`} className="flex justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400 hover:text-orange-500 dark:hover:text-orange-400 transition-colors">
+                        <a key={c.id} href={`/concert/${c.id}`} className="rp-focus flex min-h-9 items-center justify-between gap-2 rounded-lg text-sm text-zinc-600 transition-colors hover:text-orange-700 dark:text-zinc-300 dark:hover:text-orange-300">
                           <span className="truncate">{c.city}</span>
                           <span className="flex-shrink-0">
                             {formatConcertDate(c, lang)}

@@ -185,7 +185,6 @@ export default function HomePage() {
     passportOpts.find((option) => option.value === passport)?.label,
     cityOpts.find((option) => option.value === originCity)?.label,
     countryFilter ? countryLabel(countryFilter, lang) : "",
-    visaFreeOnly ? t("filter.visa_free", lang) : "",
     directOnly ? t("filter.direct_flights", lang) : "",
   ].filter(Boolean).join(" · ");
 
@@ -243,19 +242,25 @@ export default function HomePage() {
             </button>
           </div>
 
-          <button
-            type="button"
-            aria-expanded={filtersOpen}
-            aria-controls="concert-filters"
-            onClick={() => setFiltersOpen(!filtersOpen)}
-            className="rp-focus mt-2.5 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-1 text-left text-sm font-semibold sm:hidden"
-          >
-            {t("home.filters", lang)}
-            <span className="truncate text-xs font-normal text-zinc-600 dark:text-zinc-400">
-              {filterSummary}
-            </span>
-            <svg aria-hidden="true" viewBox="0 0 20 20" className={`size-4 shrink-0 transition-transform ${filtersOpen ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m5 8 5 5 5-5" /></svg>
-          </button>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button type="button" className="rp-visa-chip" aria-pressed={visaFreeOnly}
+              onClick={() => setVisaFreeOnly((value) => !value)}>
+              {t("filter.visa_free", lang)}
+            </button>
+            <button
+              type="button"
+              aria-expanded={filtersOpen}
+              aria-controls="concert-filters"
+              onClick={() => setFiltersOpen(!filtersOpen)}
+              className="rp-focus flex min-h-11 flex-1 items-center justify-between gap-2 rounded-xl px-2 text-left text-sm font-semibold sm:hidden"
+            >
+              {t("home.filters", lang)}
+              <span className="truncate text-xs font-normal text-zinc-600 dark:text-zinc-400">
+                {filterSummary}
+              </span>
+              <svg aria-hidden="true" viewBox="0 0 20 20" className={`size-4 shrink-0 transition-transform ${filtersOpen ? "rotate-180" : ""}`} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m5 8 5 5 5-5" /></svg>
+            </button>
+          </div>
           <div id="concert-filters" className={`${filtersOpen ? "grid" : "hidden"} mt-3 grid-cols-2 gap-3 border-t border-zinc-200 pt-3 sm:grid lg:grid-cols-[repeat(3,minmax(0,1fr))_auto] dark:border-zinc-700/75`}>
             <SearchableSelect label={t("filter.passport", lang)} options={passportOpts} value={passport}
               onChange={setPassport} searchPlaceholder={lang === "ru" ? "Поиск паспорта..." : "Search passport..."} />
@@ -264,10 +269,6 @@ export default function HomePage() {
             <SearchableSelect label={t("filter.country", lang)} options={countryOptions} value={countryFilter}
               onChange={setCountryFilter} searchPlaceholder={lang === "ru" ? "Поиск страны..." : "Search country..."} />
             <div className="flex flex-col justify-end gap-1 lg:gap-0">
-              <label className="rp-filter-toggle">
-                <input type="checkbox" checked={visaFreeOnly} onChange={(e) => setVisaFreeOnly(e.target.checked)} />
-                <span>{t("filter.visa_free", lang)}</span>
-              </label>
               <label className="rp-filter-toggle">
                 <input type="checkbox" checked={directOnly} onChange={(e) => setDirectOnly(e.target.checked)} />
                 <span>{t("filter.direct_flights", lang)}</span>

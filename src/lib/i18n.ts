@@ -36,6 +36,9 @@ const translations = {
   "filter.all_countries": { ru: "Все страны", en: "All countries" },
   "filter.visa_free": { ru: "Без обычной визы", en: "No standard visa" },
   "filter.direct_flights": { ru: "Прямые рейсы", en: "Direct flights" },
+  "filter.find_passport": { ru: "Поиск паспорта…", en: "Search passports…" },
+  "filter.find_city": { ru: "Поиск города…", en: "Search cities…" },
+  "filter.find_country": { ru: "Поиск страны…", en: "Search countries…" },
 
   // Паспорта
   "passport.RU": { ru: "Российский", en: "Russian" },
@@ -57,6 +60,7 @@ const translations = {
   "discover.destinations": { ru: "Популярные направления", en: "Popular destinations" },
   "section.concerts": { ru: "Концерты", en: "Concerts" },
   "section.all_concerts": { ru: "Все концерты", en: "All concerts" },
+  "artist.showing_results": { ru: "Показано {shown} из {total}", en: "Showing {shown} of {total}" },
 
   // Визовые статусы
   "visa.visa_free": { ru: "Без визы", en: "Visa-free" },
@@ -89,6 +93,7 @@ const translations = {
   "concert.total_from": { ru: "Итого от", en: "Total from" },
   "concert.sold_out": { ru: "Билеты распроданы ↗", en: "Sold out ↗" },
   "concert.buy_tickets": { ru: "Купить билеты", en: "Buy tickets" },
+  "concert.organizer_details": { ru: "Афиша организатора", en: "Promoter listings" },
   "concert.find_flights": { ru: "Найти авиабилеты", en: "Find flights" },
   "concert.verify_entry": { ru: "Проверить правила въезда", en: "Check entry requirements" },
   "concert.visa_verified": { ru: "Проверено по официальному источнику", en: "Checked against an official source" },
@@ -152,6 +157,8 @@ const translations = {
   "map.unavailable": { ru: "Не удалось загрузить карту", en: "Could not load the map" },
   "map.hint": { ru: "Колёсико мыши — зум, перетаскивание — перемещение", en: "Scroll to zoom, drag to pan" },
   "map.reset": { ru: "Сбросить", en: "Reset" },
+  "map.zoom_in": { ru: "Приблизить", en: "Zoom in" },
+  "map.zoom_out": { ru: "Отдалить", en: "Zoom out" },
   "map.click_hint": { ru: "Нажмите на страну, чтобы увидеть её концерты", en: "Click a country to see its concerts" },
   "map.visa_free_only": { ru: "Без обычной визы", en: "No standard visa" },
   "map.concerts_in": { ru: "Концерты в стране", en: "Concerts in" },

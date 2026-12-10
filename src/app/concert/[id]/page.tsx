@@ -100,143 +100,113 @@ export default function ConcertPage({ params }: { params: Promise<{ id: string }
 
   const originCityName = getCityName(originCity, lang);
 
+  const promoterListing = concert.id.startsWith("promo-park-") && concert.ticketUrl.includes("#rec");
+  const ticketLabel = concert.soldOut ? "concert.sold_out" : promoterListing ? "concert.organizer_details" : "concert.buy_tickets";
+
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
-      <Link href="/" className="inline-flex items-center gap-1 text-sm text-zinc-500 dark:text-zinc-400 hover:text-orange-500 dark:hover:text-orange-400 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-1.5 transition-colors">
-        {t("nav.back_all", lang)}
+    <div className="mx-auto max-w-5xl space-y-4 px-4 py-5 sm:space-y-5 sm:py-7">
+      <Link href={"/artist/" + encodeURIComponent(concert.artist.slug)} className="rp-button">
+        ← {t("concert.all_concerts_by", lang)} {concert.artist.name}
       </Link>
 
-      {/* Шапка */}
-      <div className="flex gap-5 items-start">
-        {concert.artist.imageUrl ? (
-          <Image src={concert.artist.imageUrl} alt={concert.artist.name}
-            width={96} height={96} className="w-24 h-24 rounded-xl object-cover flex-shrink-0" loading="eager" unoptimized />
-        ) : (
-          <div className="w-24 h-24 rounded-xl bg-zinc-200 dark:bg-zinc-800 flex-shrink-0 flex items-center justify-center text-zinc-400 dark:text-zinc-600 text-3xl">♪</div>
-        )}
-        <div className="min-w-0 wrap-anywhere">
-          <h1 className="text-2xl font-bold tracking-tight">{concert.artist.name}</h1>
-          <p className="mt-1 text-zinc-600 dark:text-zinc-300">
-            {dateFormatted}
-            {concert.time ? `, ${concert.time.slice(0, 5)}` : ""}
-          </p>
-          <p className="text-zinc-600 dark:text-zinc-400">{concertLocation(concert, lang)}{concert.venue ? ` · ${concert.venue}` : ""}</p>
-          {concert.artist.genre && <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">{concert.artist.genre}</p>}
-        </div>
-      </div>
-
-      {/* Настройки поездки */}
-      <section className="bg-zinc-50 dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-5 space-y-4">
-        <h2 className="font-semibold">{t("concert.your_trip", lang)}</h2>
-        <div className="grid grid-cols-2 gap-3">
-          <SearchableSelect label={t("filter.passport", lang)} options={passportOpts} value={passport}
-            onChange={setPassport} searchPlaceholder={lang === "ru" ? "Поиск паспорта..." : "Search passport..."} />
-          <SearchableSelect label={t("filter.origin_city", lang)} options={cityOpts} value={originCity}
-            onChange={setOriginCity} searchPlaceholder={lang === "ru" ? "Поиск города..." : "Search city..."} />
+      <header className="rp-panel rp-page-hero space-y-4 p-4 sm:p-7">
+        <div className="flex items-start gap-4 sm:gap-5">
+          {concert.artist.imageUrl ? (
+            <Image src={concert.artist.imageUrl} alt="" width={112} height={112}
+              className="size-20 shrink-0 rounded-2xl border border-white/10 object-cover sm:size-28" loading="eager" unoptimized />
+          ) : (
+            <div aria-hidden="true" className="grid size-20 shrink-0 place-items-center rounded-2xl bg-orange-500/10 text-3xl text-orange-700 sm:size-28 dark:text-orange-300">♪</div>
+          )}
+          <div className="min-w-0 wrap-anywhere">
+            <h1 className="text-[clamp(1.8rem,5vw,3rem)] leading-tight font-bold tracking-[-0.045em]">{concert.artist.name}</h1>
+            <p className="mt-1 text-sm font-medium sm:text-base">
+              {dateFormatted}{concert.time ? `, ${concert.time.slice(0, 5)}` : ""}
+            </p>
+            <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
+              {concertLocation(concert, lang)}{concert.venue ? ` · ${concert.venue}` : ""}
+            </p>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2">
-            <div className={`rounded-lg p-3 border ${visaStyles[visa].box}`}>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          {concert.ticketUrl && (
+            <a href={concert.ticketUrl} target="_blank" rel="noopener noreferrer"
+              onClick={() => track("buy_tickets", { artist: concert.artist.name, city: concert.city, country: concert.countryCode })}
+              className={concert.soldOut ? "rp-button" : "rp-focus inline-flex min-h-11 items-center justify-center rounded-xl bg-orange-700 px-5 py-2 text-sm font-semibold text-white hover:bg-orange-800 dark:bg-orange-400 dark:text-zinc-950 dark:hover:bg-orange-300"}>
+              {t(ticketLabel, lang)}
+            </a>
+          )}
+          <a href={getAviasalesUrl(originCity, concert.city, concert.date)} target="_blank" rel="noopener noreferrer"
+            onClick={() => track("find_flights", { origin: originCity, city: concert.city, country: concert.countryCode })}
+            className="rp-button">{t("concert.find_flights", lang)}</a>
+        </div>
+      </header>
+
+      <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <section className="rp-panel space-y-4 p-4 sm:p-5">
+          <h2 className="text-lg font-semibold tracking-tight">{t("concert.your_trip", lang)}</h2>
+          <div className="grid grid-cols-2 gap-3">
+            <SearchableSelect label={t("filter.passport", lang)} options={passportOpts} value={passport}
+              onChange={setPassport} searchPlaceholder={t("filter.find_passport", lang)} />
+            <SearchableSelect label={t("filter.origin_city", lang)} options={cityOpts} value={originCity}
+              onChange={setOriginCity} searchPlaceholder={t("filter.find_city", lang)} />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className={`min-w-0 rounded-xl border p-3 ${visaStyles[visa].box}`}>
               <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("concert.visa", lang)}</p>
-              <p className={`font-medium text-sm ${visaStyles[visa].text}`}>
-                {t(`visa.${visa}` as Parameters<typeof t>[0], lang)}
-              </p>
+              <p className={`mt-1 text-sm font-semibold ${visaStyles[visa].text}`}>{t(`visa.${visa}`, lang)}</p>
               {visaDets && (visa === "visa_free" || visa === "visa_on_arrival") && (
                 <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-300">{visaDets}</p>
               )}
             </div>
-          {flight ? (
-            <>
-              <div className="rounded-lg p-3 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700">
-                <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("concert.flight", lang)}</p>
-                <p className="font-medium text-sm">
-                  {flight.direct ? t("flight.direct_full", lang) : t("flight.connection_full", lang)}, ~{flight.flightTimeHours}{t("unit.h", lang)}
-                </p>
-              </div>
-              <div className="rounded-lg p-3 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700">
-                <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("concert.flight_from", lang)}</p>
-                <p className="font-medium text-sm">
-                  {flightMin && formatPriceRange(flightMin, flightMax, lang)}
-                </p>
-              </div>
-            </>
-          ) : (
-            <div className="rounded-lg p-3 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 col-span-2">
+            <div className="min-w-0 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-700 dark:bg-zinc-950/60">
               <p className="text-xs text-zinc-600 dark:text-zinc-400">{t("concert.flight", lang)}</p>
-              <p className="font-medium text-sm text-zinc-500">{t("flight.no_data", lang)} {originCityName}</p>
+              <p className="mt-1 text-sm font-medium">
+                {flight ? `${t(flight.direct ? "flight.direct_full" : "flight.connection_full", lang)}, ~${flight.flightTimeHours}${t("unit.h", lang)}`
+                  : `${t("flight.no_data", lang)} ${originCityName}`}
+              </p>
             </div>
-          )}
-        </div>
-      </section>
-
-      {/* Примерный бюджет */}
-      <section className="bg-zinc-50 dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-5 space-y-3">
-        <h2 className="font-semibold">{t("concert.budget", lang)}</h2>
-        <div className="space-y-2 text-sm">
-          <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
-            <span className="text-zinc-400">{t("concert.ticket", lang)}</span>
-            {ticketMin ? (
-              <span className="shrink-0 text-right">{formatPriceRange(ticketMin, ticketMax, lang)}</span>
-            ) : (
-              <span className="text-zinc-600 dark:text-zinc-400">{t("concert.price_tbd", lang)}</span>
-            )}
           </div>
-          {flightMin && (
+          <p className="text-xs text-zinc-600 dark:text-zinc-400">
+            {t(verifiedVisa ? "concert.visa_verified" : "concert.visa_updated", lang)} {verifiedVisa?.verified ?? VISA_LAST_UPDATED}.{" "}
+            {verifiedVisa && (
+              <>
+                <a href={verifiedVisa.source} target="_blank" rel="noopener noreferrer"
+                  className="rp-focus text-orange-700 underline underline-offset-2 dark:text-orange-300">{t("concert.visa_source", lang)}</a>{" · "}
+              </>
+            )}
+            <a href="https://www.iatatravelcentre.com/" target="_blank" rel="noopener noreferrer"
+              className="rp-focus text-orange-700 underline underline-offset-2 dark:text-orange-300">{t("concert.verify_entry", lang)}</a>
+          </p>
+        </section>
+
+        <section className="rp-panel space-y-4 p-4 sm:p-5">
+          <h2 className="text-lg font-semibold tracking-tight">{t("concert.budget", lang)}</h2>
+          <dl className="space-y-3 text-sm">
             <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
-              <span className="text-zinc-400">{t("concert.flight", lang)} ({originCityName} → {concert.city})</span>
-              <span className="shrink-0 text-right">{formatPriceRange(flightMin, flightMax, lang)}</span>
+              <dt className="text-zinc-600 dark:text-zinc-400">{t("concert.ticket", lang)}</dt>
+              <dd className="text-right font-medium">{ticketMin ? formatPriceRange(ticketMin, ticketMax, lang) : t("concert.price_tbd", lang)}</dd>
             </div>
-          )}
-          {total && (
-            <div className="flex justify-between gap-3 border-t border-zinc-200 pt-2 font-medium dark:border-zinc-800">
-              <span>{t("concert.total_from", lang)}</span>
-              <span>{formatMoney(total, lang)}</span>
-            </div>
-          )}
+            {flightMin && (
+              <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
+                <dt className="text-zinc-600 dark:text-zinc-400">{t("concert.flight", lang)} ({originCityName} → {concert.city})</dt>
+                <dd className="text-right font-medium">{formatPriceRange(flightMin, flightMax, lang)}</dd>
+              </div>
+            )}
+            {total && (
+              <div className="flex justify-between gap-3 border-t border-zinc-200 pt-3 font-semibold dark:border-zinc-700">
+                <dt>{t("concert.total_from", lang)}</dt>
+                <dd>{formatMoney(total, lang)}</dd>
+              </div>
+            )}
+          </dl>
           {converted && quotes && (
             <a href="https://frankfurter.dev/" target="_blank" rel="noopener noreferrer"
-              className="block text-xs text-zinc-600 underline underline-offset-2 dark:text-zinc-400">
+              className="rp-focus inline-block text-xs text-zinc-600 underline underline-offset-2 dark:text-zinc-400">
               {t("concert.rates", lang)} · {formatConcertDate({ date: quotes.date }, lang, { day: "numeric", month: "short", year: "numeric" })}
             </a>
           )}
-        </div>
-      </section>
-
-      {/* Кнопки */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        {concert.ticketUrl && <a href={concert.ticketUrl} target="_blank" rel="noopener noreferrer"
-          onClick={() => track("buy_tickets", { artist: concert.artist.name, city: concert.city, country: concert.countryCode })}
-          className="flex-1 text-center bg-orange-500 hover:bg-orange-600 text-white font-medium py-3 rounded-xl transition-colors">
-          {t(concert.soldOut ? "concert.sold_out" : "concert.buy_tickets", lang)}
-        </a>}
-        <a href={getAviasalesUrl(originCity, concert.city, concert.date)} target="_blank" rel="noopener noreferrer"
-          onClick={() => track("find_flights", { origin: originCity, city: concert.city, country: concert.countryCode })}
-          className="flex-1 text-center bg-zinc-200 dark:bg-zinc-800 hover:bg-zinc-300 dark:hover:bg-zinc-700 border border-zinc-300 dark:border-zinc-700 font-medium py-3 rounded-xl transition-colors">
-          {t("concert.find_flights", lang)}
-        </a>
-      </div>
-
-      <p className="text-xs text-zinc-600 dark:text-zinc-400 text-center">
-        {t(verifiedVisa ? "concert.visa_verified" : "concert.visa_updated", lang)} {verifiedVisa?.verified ?? VISA_LAST_UPDATED}.{" "}
-        {verifiedVisa && (
-          <>
-            <a href={verifiedVisa.source} target="_blank" rel="noopener noreferrer"
-              className="text-orange-700 dark:text-orange-400 underline underline-offset-2">
-              {t("concert.visa_source", lang)}
-            </a>{" · "}
-          </>
-        )}
-        <a href="https://www.iatatravelcentre.com/" target="_blank" rel="noopener noreferrer"
-          className="text-orange-700 dark:text-orange-400 underline underline-offset-2">
-          {t("concert.verify_entry", lang)}
-        </a>
-      </p>
-
-      <div className="text-center">
-        <a href={`/artist/${concert.artist.slug}`}
-          className="inline-block text-sm font-medium text-orange-400 bg-orange-500/10 border border-orange-500/30 rounded-xl px-5 py-2.5 hover:bg-orange-500/20 transition-colors">
-          {t("concert.all_concerts_by", lang)} {concert.artist.name} →
-        </a>
+        </section>
       </div>
     </div>
   );

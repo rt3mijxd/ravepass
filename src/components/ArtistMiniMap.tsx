@@ -54,9 +54,9 @@ export default function ArtistMiniMap({ countryCodes, lang }: { countryCodes: st
     .filter((v, i, arr) => arr.indexOf(v) === i);
 
   return (
-    <section className="bg-zinc-50 dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-3 flex flex-col gap-2">
+    <section className="rp-panel flex flex-col gap-3 p-4">
       <div className="flex items-baseline justify-between">
-        <h2 className="font-semibold text-xs text-zinc-600 dark:text-zinc-300">{t("minimap.countries", lang)}</h2>
+        <h2 className="text-sm font-semibold tracking-tight">{t("minimap.countries", lang)}</h2>
         <span className="text-xs text-zinc-500 dark:text-zinc-400">
           {active.size} {pluralizeI18n(active.size, lang, "страна", "страны", "стран", "country", "countries")}
         </span>
@@ -67,7 +67,7 @@ export default function ArtistMiniMap({ countryCodes, lang }: { countryCodes: st
       ) : features.length === 0 ? (
         <div className="skeleton w-full rounded-lg" style={{ aspectRatio: `${W}/${H}` }} />
       ) : (
-        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto">
+        <svg aria-hidden="true" viewBox={`0 0 ${W} ${H}`} className="h-auto max-h-40 w-full">
           {features.map((f, i) => {
             const a2 = numericToAlpha2[Number(f.id)];
             const isActive = !!a2 && active.has(a2);
@@ -88,7 +88,7 @@ export default function ArtistMiniMap({ countryCodes, lang }: { countryCodes: st
       {names.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {names.map((n) => (
-            <span key={n} className="text-[11px] px-1.5 py-0.5 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-400">
+            <span key={n} className="rounded-full bg-orange-500/15 px-2 py-1 text-xs text-orange-800 dark:text-orange-200">
               {n}
             </span>
           ))}

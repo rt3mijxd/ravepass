@@ -11,7 +11,7 @@ import SearchableSelect from "@/components/SearchableSelect";
 import ArtistMiniMap from "@/components/ArtistMiniMap";
 import SubscribeButton from "@/components/SubscribeButton";
 import { useSettings } from "@/components/SettingsContext";
-import { t, pluralizeI18n } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { displayMoney, formatMoney } from "@/lib/prices";
 import { usePriceQuotes } from "@/lib/use-price-quotes";
 import { getPassportOptions } from "@/data/passports";
@@ -70,17 +70,12 @@ export default function ArtistPage({ params }: { params: Promise<{ slug: string 
     });
   }, [concerts, visaFreeOnly, directOnly, passport, originCity]);
 
-  const stats = useMemo(() => {
-    const total = filteredConcerts.length;
-    const visaFree = filteredConcerts.filter((c) => isVisaFree(getVisaStatus(c.countryCode, passport))).length;
-    const countries = new Set(filteredConcerts.map((c) => c.countryCode).filter(Boolean)).size;
-
-    const dates = concerts.flatMap((c) => [c.date, c.dateEnd ?? c.date]).filter(Boolean).sort();
-    const firstDate = dates[0];
-    const lastDate = dates[dates.length - 1];
-
-    return { total, visaFree, countries, firstDate, lastDate };
-  }, [filteredConcerts, concerts, passport]);
+  const availableConcerts = directOnly
+    ? concerts.filter((concert) => findFlightRoute(originCity, concert.city)?.direct)
+    : concerts;
+  const visaFreeCount = availableConcerts.filter((concert) => isVisaFree(getVisaStatus(concert.countryCode, passport))).length;
+  const tourDates = useMemo(() => concerts
+    .flatMap((concert) => [concert.date, concert.dateEnd ?? concert.date]).filter(Boolean).sort(), [concerts]);
 
   // Страны выступлений для мини-карты (с учётом фильтров)
   const countryCodes = useMemo(
@@ -133,162 +128,116 @@ export default function ArtistPage({ params }: { params: Promise<{ slug: string 
     );
   }
 
-  const formatTourDates = () => {
-    if (!stats.firstDate || !stats.lastDate) return null;
-    const locale = lang === "ru" ? "ru-RU" : "en-US";
-    const fmt = (d: string) => new Date(d + "T12:00:00").toLocaleDateString(locale, { month: "short", year: "numeric" });
-    if (stats.firstDate === stats.lastDate) return fmt(stats.firstDate);
-    return `${fmt(stats.firstDate)} — ${fmt(stats.lastDate)}`;
-  };
+  const monthFormat = new Intl.DateTimeFormat(lang, { month: "short", year: "numeric", timeZone: "UTC" });
+  const firstDate = tourDates[0];
+  const lastDate = tourDates.at(-1);
+  const tourRange = firstDate && lastDate
+    ? monthFormat.formatRange(new Date(firstDate + "T12:00:00Z"), new Date(lastDate + "T12:00:00Z"))
+    : null;
+  const image = artistInfo?.imageUrl || concerts[0]?.artist.imageUrl;
+  const genre = artistInfo?.genre || concerts[0]?.artist.genre;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8 space-y-6">
-      <Link href="/" className="inline-flex items-center gap-1 text-sm text-zinc-500 dark:text-zinc-400 hover:text-orange-500 dark:hover:text-orange-400 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-1.5 transition-colors">
-        {t("nav.back_all", lang)}
-      </Link>
+    <div className="mx-auto max-w-6xl space-y-4 px-4 py-5 sm:space-y-5 sm:py-7">
+      <Link href="/" className="rp-button">{t("nav.back_all", lang)}</Link>
 
-      {/* Профиль артиста */}
-      <div className="flex gap-5 items-start">
-        {(artistInfo?.imageUrl || concerts[0]?.artist.imageUrl) ? (
-          <Image src={artistInfo?.imageUrl || concerts[0]?.artist.imageUrl}
-            alt={displayName} width={96} height={96}
-            className="w-24 h-24 rounded-xl object-cover flex-shrink-0" unoptimized />
-        ) : (
-          <div className="w-24 h-24 rounded-xl bg-zinc-200 dark:bg-zinc-800 flex-shrink-0 flex items-center justify-center text-zinc-400 dark:text-zinc-600 text-3xl">♪</div>
-        )}
-        <div>
-          <h1 className="text-2xl font-bold">{displayName}</h1>
-          {(artistInfo?.genre || concerts[0]?.artist.genre) && (
-            <p className="text-zinc-500 text-sm">{artistInfo?.genre || concerts[0]?.artist.genre}</p>
-          )}
-          {formatTourDates() && (
-            <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">{t("artist.tour", lang)}: {formatTourDates()}</p>
-          )}
+      <header className="rp-panel rp-page-hero p-4 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-4 sm:gap-5">
+            {image ? (
+              <Image src={image} alt="" width={112} height={112}
+                className="size-20 shrink-0 rounded-2xl border border-white/10 object-cover sm:size-28" unoptimized />
+            ) : (
+              <div aria-hidden="true" className="grid size-20 shrink-0 place-items-center rounded-2xl bg-orange-500/10 text-3xl text-orange-700 sm:size-28 dark:text-orange-300">♪</div>
+            )}
+            <div className="min-w-0">
+              <h1 className="text-balance wrap-anywhere text-[clamp(1.8rem,5vw,3rem)] leading-tight font-bold tracking-[-0.045em]">{displayName}</h1>
+              {(genre || tourRange) && (
+                <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">{[genre, tourRange].filter(Boolean).join(" · ")}</p>
+              )}
+            </div>
+          </div>
+          <SubscribeButton artistSlug={slug} artistName={displayName} passport={passport} originCity={originCity} />
         </div>
-      </div>
+      </header>
 
-      {/* Подписка на уведомления (кнопка → модалка) */}
-      <SubscribeButton artistSlug={slug} artistName={displayName} passport={passport} originCity={originCity} />
-
-      {/* Настройки */}
-      <div className="grid grid-cols-2 gap-3">
-        <SearchableSelect label={t("filter.passport", lang)} options={passportOpts} value={passport}
-          onChange={setPassport} searchPlaceholder={lang === "ru" ? "Поиск паспорта..." : "Search passport..."} />
-        <SearchableSelect label={t("filter.origin_city", lang)} options={cityOpts} value={originCity}
-          onChange={setOriginCity} searchPlaceholder={lang === "ru" ? "Поиск города..." : "Search city..."} />
-      </div>
-
-      {/* Фильтры */}
-      <div className="flex flex-wrap gap-x-5 gap-y-2">
-        <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
-          <div className="relative">
-            <input type="checkbox" checked={visaFreeOnly} onChange={(e) => setVisaFreeOnly(e.target.checked)} className="sr-only peer" />
-            <div className="w-8 h-5 bg-zinc-300 dark:bg-zinc-700 rounded-full peer-checked:bg-orange-500 transition-colors" />
-            <div className="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full peer-checked:translate-x-3 transition-transform" />
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(265px,320px)]">
+        <section className="min-w-0 space-y-3">
+          <div className="rp-panel space-y-3 p-4">
+            <div className="grid grid-cols-2 gap-3">
+              <SearchableSelect label={t("filter.passport", lang)} options={passportOpts} value={passport}
+                onChange={setPassport} searchPlaceholder={t("filter.find_passport", lang)} />
+              <SearchableSelect label={t("filter.origin_city", lang)} options={cityOpts} value={originCity}
+                onChange={setOriginCity} searchPlaceholder={t("filter.find_city", lang)} />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="rp-chip" aria-pressed={!visaFreeOnly}
+                onClick={() => setVisaFreeOnly(false)}>
+                {t("section.all_concerts", lang)} <span className="tabular-nums">{availableConcerts.length}</span>
+              </button>
+              <button type="button" className="rp-visa-chip" aria-pressed={visaFreeOnly}
+                onClick={() => setVisaFreeOnly(!visaFreeOnly)}>
+                {t("filter.visa_free", lang)} <span className="tabular-nums">{visaFreeCount}</span>
+              </button>
+              <button type="button" className="rp-chip" aria-pressed={directOnly}
+                onClick={() => setDirectOnly(!directOnly)}>
+                {t("filter.direct_flights", lang)}
+              </button>
+            </div>
           </div>
-          {t("filter.visa_free", lang)}
-        </label>
-        <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
-          <div className="relative">
-            <input type="checkbox" checked={directOnly} onChange={(e) => setDirectOnly(e.target.checked)} className="sr-only peer" />
-            <div className="w-8 h-5 bg-zinc-300 dark:bg-zinc-700 rounded-full peer-checked:bg-orange-500 transition-colors" />
-            <div className="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full peer-checked:translate-x-3 transition-transform" />
+          <div className="flex flex-wrap items-baseline justify-between gap-2 px-1 pt-1">
+            <h2 className="text-lg font-semibold tracking-tight">{t("section.concerts", lang)}</h2>
+            <p role="status" className="text-sm text-zinc-600 dark:text-zinc-400">{t("artist.showing_results", lang)
+              .replace("{shown}", String(filteredConcerts.length)).replace("{total}", String(concerts.length))}</p>
           </div>
-          {t("filter.direct_flights", lang)}
-        </label>
-      </div>
-
-      {/* Счётчики (слева) + мини-карта (справа) */}
-      <div className="grid gap-3 sm:grid-cols-2 sm:items-stretch">
-        <div className="grid grid-cols-2 sm:grid-cols-1 gap-3">
-          <div className="bg-zinc-50 dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-4 flex flex-col justify-center text-center sm:flex-1">
-            <p className="text-3xl font-bold">{stats.total}</p>
-            <p className="text-xs text-zinc-500 mt-1">
-              {pluralizeI18n(stats.total, lang, "концерт", "концерта", "концертов", "concert", "concerts")}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setVisaFreeOnly((v) => !v)}
-            title={t("filter.visa_free", lang)}
-            className={`rounded-xl border p-4 flex flex-col justify-center text-center sm:flex-1 transition-colors cursor-pointer ${
-              visaFreeOnly
-                ? "bg-emerald-500/10 border-emerald-500/50 ring-1 ring-emerald-500/40"
-                : "bg-zinc-50 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 hover:border-emerald-500/40"
-            }`}
-          >
-            <p className={`text-3xl font-bold ${stats.visaFree > 0 ? "text-emerald-400" : "text-red-400"}`}>
-              {stats.visaFree}
-            </p>
-            <p className="text-xs text-zinc-500 mt-1">
-              {stats.visaFree > 0
-                ? `${pluralizeI18n(stats.visaFree, lang, "доступен", "доступно", "доступно", "available", "available")} ${t("artist.available_visa_free", lang)}`
-                : t("artist.no_visa_free", lang)}
-            </p>
-            <p className="text-[10px] text-emerald-500/80 mt-1.5">
-              {visaFreeOnly ? `✓ ${t("filter.visa_free", lang)}` : t("filter.visa_free", lang)}
-            </p>
-          </button>
-        </div>
-
-        {/* Мини-карта стран выступлений */}
+          {filteredConcerts.length === 0 && (
+            <p className="text-sm text-zinc-400 dark:text-zinc-500 py-4">{t("empty.no_concerts", lang)}</p>
+          )}
+          {filteredConcerts.map((concert) => {
+            const visa = getVisaStatus(concert.countryCode, passport);
+            const flight = findFlightRoute(originCity, concert.city);
+            const price = displayMoney(concert.priceMin, concert.currency, currency, quotes);
+            return (
+              <a key={concert.id} href={`/concert/${concert.id}`}
+                className="rp-focus rp-panel block p-4 transition-colors hover:border-orange-600/45 dark:hover:border-orange-400/50">
+                <div className="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
+                  <div>
+                    <p className="font-medium">{concertLocation(concert, lang)}</p>
+                    <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                      {formatConcertDate(concert, lang, { day: "numeric", month: "long", year: "numeric" })}
+                      {concert.time ? `, ${concert.time.slice(0, 5)}` : ""}
+                    </p>
+                    <p className="text-sm text-zinc-600 dark:text-zinc-400">{concert.venue}</p>
+                    {price && (
+                      <p className="text-xs text-zinc-600 mt-0.5">
+                        {t("artist.from", lang)} {formatMoney(price, lang)}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-start gap-1.5 sm:justify-end">
+                      <span className={`text-xs px-2 py-0.5 rounded-full ${
+                        visa === "visa_free" ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                          : isVisaFree(visa) ? "bg-amber-500/15 text-amber-900 dark:text-amber-300"
+                            : visa === "unknown" ? "bg-zinc-500/15 text-zinc-700 dark:text-zinc-300"
+                              : "bg-red-500/15 text-red-800 dark:text-red-300"
+                      }`}>
+                        {t(`visa.${visa}` as Parameters<typeof t>[0], lang)}
+                      </span>
+                    {flight ? (
+                      <span className={`text-xs px-2 py-0.5 rounded-full ${
+                        flight.direct ? "bg-blue-500/15 text-blue-800 dark:text-blue-300" : "bg-amber-500/15 text-amber-900 dark:text-amber-300"
+                      }`}>
+                        {flight.direct ? t("flight.direct_full", lang) : t("flight.connection_full", lang)}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              </a>
+            );
+          })}
+        </section>
         <ArtistMiniMap countryCodes={countryCodes} lang={lang} />
       </div>
-
-      {/* Список концертов */}
-      <section className="space-y-3">
-        <h2 className="font-semibold text-lg">
-          {t("section.all_concerts", lang)}
-          <span className="text-zinc-500 font-normal text-sm ml-2">
-            ({stats.total})
-          </span>
-        </h2>
-        {filteredConcerts.length === 0 && (
-          <p className="text-sm text-zinc-400 dark:text-zinc-500 py-4">{t("empty.no_concerts", lang)}</p>
-        )}
-        {filteredConcerts.map((concert) => {
-          const visa = getVisaStatus(concert.countryCode, passport);
-          const flight = findFlightRoute(originCity, concert.city);
-          const price = displayMoney(concert.priceMin, concert.currency, currency, quotes);
-          return (
-            <a key={concert.id} href={`/concert/${concert.id}`}
-              className="block bg-zinc-50 dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-all">
-              <div className="flex justify-between items-start">
-                <div>
-                  <p className="font-medium">{concertLocation(concert, lang)}</p>
-                  <p className="text-sm text-zinc-400">
-                    {formatConcertDate(concert, lang, { day: "numeric", month: "long", year: "numeric" })}
-                    {concert.time ? `, ${concert.time.slice(0, 5)}` : ""}
-                  </p>
-                  <p className="text-sm text-zinc-600 dark:text-zinc-400">{concert.venue}</p>
-                  {price && (
-                    <p className="text-xs text-zinc-600 mt-0.5">
-                      {t("artist.from", lang)} {formatMoney(price, lang)}
-                    </p>
-                  )}
-                </div>
-                <div className="flex flex-col items-end gap-1.5">
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${
-                      visa === "visa_free" ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
-                        : isVisaFree(visa) ? "bg-amber-500/15 text-amber-900 dark:text-amber-300"
-                          : visa === "unknown" ? "bg-zinc-500/15 text-zinc-700 dark:text-zinc-300"
-                            : "bg-red-500/15 text-red-800 dark:text-red-300"
-                    }`}>
-                      {t(`visa.${visa}` as Parameters<typeof t>[0], lang)}
-                    </span>
-                  {flight ? (
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${
-                      flight.direct ? "bg-blue-500/20 text-blue-400" : "bg-amber-500/15 text-amber-400"
-                    }`}>
-                      {flight.direct ? t("flight.direct_full", lang) : t("flight.connection_full", lang)}
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-            </a>
-          );
-        })}
-      </section>
     </div>
   );
 }

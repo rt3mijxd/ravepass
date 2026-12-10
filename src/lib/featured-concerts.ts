@@ -4,7 +4,7 @@ import { fetchFeaturedConcerts } from "@/lib/ticketmaster";
 // Главная, карта и задача по расписанию используют один кэш.
 const readFeatured = unstable_cache(
   fetchFeaturedConcerts,
-  ["featured-concerts-v3"],
+  ["featured-concerts-v4"],
   { revalidate: 3600 },
 );
 

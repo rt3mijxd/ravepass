@@ -98,7 +98,9 @@ export function canonicalArtistSlug(name: string): string {
 }
 
 export function matchesArtist(name: string, slug: string, query: string): boolean {
-  const canonical = canonicalNames.get(canonicalArtistSlug(slug));
+  const artistSlug = canonicalArtistSlug(slug);
+  if (artistSlug && artistSlug === canonicalArtistSlug(query)) return true;
+  const canonical = canonicalNames.get(artistSlug);
   const aliases = canonical ? [canonical, ...artistAliases[canonical]] : [];
   return [name, ...aliases].some((term) => normalizeText(term).includes(query));
 }

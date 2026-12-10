@@ -14,7 +14,8 @@ import ConcertMapLink from "@/components/ConcertMapLink";
 import { useSettings } from "@/components/SettingsContext";
 import { t, pluralizeI18n } from "@/lib/i18n";
 import { normalizeText } from "@/lib/slug";
-import { canonicalArtistSlug, compareArtistPopularity, matchesArtist, topArtistRank } from "@/data/topArtists";
+import { compareArtistPopularity, matchesArtist, topArtistRank } from "@/data/topArtists";
+import { mergeConcertSources } from "@/lib/concert-catalog";
 import { getPassportOptions } from "@/data/passports";
 import { getCityOptions } from "@/data/cities";
 import type { Concert, VisaStatus } from "@/types";
@@ -52,6 +53,7 @@ export default function HomePage() {
   const [catalogError, setCatalogError] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [lookup, setLookup] = useState<{ query: string; concerts: Concert[]; failed?: boolean }>();
   const [visaFreeOnly, setVisaFreeOnly] = useState(false);
   const [directOnly, setDirectOnly] = useState(false);
   const [countryFilter, setCountryFilter] = useState("");
@@ -59,6 +61,10 @@ export default function HomePage() {
 
   const passportOpts = useMemo(() => getPassportOptions(lang), [lang]);
   const cityOpts = useMemo(() => getCityOptions(lang), [lang]);
+  const query = normalizeText(searchQuery);
+  const lookupQuery = query.length >= 2 && /[\p{L}\p{N}]/u.test(query) ? query : "";
+  const activeLookup = lookupQuery && lookup?.query === lookupQuery ? lookup : undefined;
+  const searchPending = Boolean(lookupQuery && !activeLookup);
 
   useEffect(() => {
     fetch("/api/concerts")
@@ -70,10 +76,34 @@ export default function HomePage() {
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    if (!lookupQuery) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/artist?name=${encodeURIComponent(lookupQuery)}`, { signal: controller.signal });
+        if (!res.ok) throw new Error("Artist search unavailable");
+        const { concerts } = await res.json() as { concerts: Concert[] };
+        if (!controller.signal.aborted) setLookup({ query: lookupQuery, concerts });
+      } catch {
+        if (!controller.signal.aborted) setLookup({ query: lookupQuery, concerts: [], failed: true });
+      }
+    }, 650);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [lookupQuery]);
+
+  const searchConcerts = useMemo(
+    () => activeLookup?.concerts.length ? mergeConcertSources(activeLookup.concerts, allConcerts) : allConcerts,
+    [activeLookup, allConcerts],
+  );
+
   const availableCountries = useMemo(() => {
-    const codes = new Set(allConcerts.map((c) => c.countryCode).filter(Boolean));
+    const codes = new Set(searchConcerts.map((c) => c.countryCode).filter(Boolean));
     return Array.from(codes).sort((a, b) => countryLabel(a, lang, a).localeCompare(countryLabel(b, lang, b), lang));
-  }, [allConcerts, lang]);
+  }, [searchConcerts, lang]);
 
   const countryOptions = useMemo(() => [
     { value: "", label: t("filter.all_countries", lang), group: "popular" },
@@ -81,8 +111,7 @@ export default function HomePage() {
   ], [availableCountries, lang]);
 
   const artistGroups = useMemo(() => {
-    const query = normalizeText(searchQuery);
-    const filtered = allConcerts
+    const filtered = searchConcerts
       .map((concert) => ({
         concert,
         visa: getVisaStatus(concert.countryCode, passport),
@@ -119,13 +148,10 @@ export default function HomePage() {
       || a.concerts[0].concert.date.localeCompare(b.concerts[0].concert.date)
       || a.artistName.localeCompare(b.artistName, lang),
     );
-  }, [allConcerts, searchQuery, passport, originCity, visaFreeOnly, directOnly, countryFilter, lang]);
+  }, [searchConcerts, query, passport, originCity, visaFreeOnly, directOnly, countryFilter, lang]);
 
-  const query = normalizeText(searchQuery);
-  const externalArtistSlug = !loading && artistGroups.length === 0 && query
-    && !allConcerts.some(({ artist }) => matchesArtist(artist.name, artist.slug, query))
-    ? canonicalArtistSlug(searchQuery)
-    : "";
+  const foundArtist = query && searchConcerts.some(({ artist }) => matchesArtist(artist.name, artist.slug, query));
+  const showResultsLoading = artistGroups.length === 0 && (searchPending || (loading && !activeLookup));
 
   const totalConcerts = artistGroups.reduce((sum, g) => sum + g.concerts.length, 0);
   const visaLabel = (visa: VisaStatus) => t(`visa.${visa}` as Parameters<typeof t>[0], lang);
@@ -316,11 +342,11 @@ export default function HomePage() {
         <h2 className="mb-3 text-xl font-semibold tracking-tight">
           {t("section.concerts", lang)}{" "}
           <span className="text-zinc-400 dark:text-zinc-500 font-normal text-sm">
-            ({loading ? "..." : `${totalConcerts} ${pluralizeI18n(totalConcerts, lang, "событие", "события", "событий", "event", "events")}, ${artistGroups.length} ${pluralizeI18n(artistGroups.length, lang, "артист", "артиста", "артистов", "artist", "artists")}`})
+            ({showResultsLoading ? "..." : `${totalConcerts} ${pluralizeI18n(totalConcerts, lang, "событие", "события", "событий", "event", "events")}, ${artistGroups.length} ${pluralizeI18n(artistGroups.length, lang, "артист", "артиста", "артистов", "artist", "artists")}`})
           </span>
         </h2>
 
-        {loading && (
+        {showResultsLoading && (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 6 }).map((_, i) => (
               <ArtistCardSkeleton key={i} />
@@ -412,21 +438,17 @@ export default function HomePage() {
           })}
         </div>
 
-        {!loading && artistGroups.length === 0 && (
+        {!showResultsLoading && artistGroups.length === 0 && (
           <div className="space-y-3 py-12 text-center">
             <p className="text-sm text-zinc-600 dark:text-zinc-400">
-              {catalogError
+              {foundArtist
+                ? t("empty.no_concerts", lang)
+                : (activeLookup?.failed || (catalogError && !activeLookup))
                 ? t("empty.catalog_unavailable", lang)
-                : externalArtistSlug
-                  ? t("empty.artist_not_in_catalog", lang)
+                : query
+                  ? t("empty.artist_concerts_not_found", lang)
                   : t("empty.no_concerts", lang)}
             </p>
-            {externalArtistSlug && (
-              <Link href={`/artist/${encodeURIComponent(externalArtistSlug)}`} prefetch={false}
-                className="rp-focus inline-flex min-h-11 items-center rounded-xl border border-orange-500/35 bg-orange-500/10 px-4 text-sm font-semibold text-orange-800 transition-colors hover:bg-orange-500/20 dark:text-orange-300">
-                {t("search.try_ticketmaster", lang)}
-              </Link>
-            )}
           </div>
         )}
       </section>

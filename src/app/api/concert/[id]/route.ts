@@ -7,7 +7,8 @@ import { clientIp, rateLimit } from "@/lib/security";
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  if (id.startsWith("cis-") || /^promo-(?:ec|ln-(?:tw|ph))-\d{1,16}$/.test(id)) {
+  const promoterId = /^promo-(?:(?:ec|park|ln-(?:tw|ph))-\d{1,16}|pal-\d{4}-\d{2}-\d{2}-[a-z0-9-]{1,100})$/;
+  if (id.startsWith("cis-") || promoterId.test(id)) {
     const curated = cisConcerts.find((entry) => entry.id === id);
     const updated = id.startsWith("promo-") || curated?.artist.slug === "little-big"
       ? (await getPromoterConcerts()).find((entry) => entry.id === id)

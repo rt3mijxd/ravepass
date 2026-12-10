@@ -59,6 +59,11 @@ function pickImage(images?: { url: string; width: number; ratio?: string }[]): s
 }
 
 function parseTMEvent(event: TMEvent, artist?: TMAttraction): Concert | null {
+  // Эти записи описывают виды пропусков или доплаты, без отдельного выступления.
+  const title = event.name?.trim() ?? "";
+  if (/^(?:abonos?|passe|forfait)\s+(?:general|vip|ascendente|\d|festival)/iu.test(title)
+    || /\b(?:vip package|vip upgrade|ticket upgrade|parking pass|festival pass|[2-9][ -]day pass)\b/i.test(title)) return null;
+
   const venue = event._embedded?.venues?.[0];
   const attraction = artist ?? event._embedded?.attractions?.[0];
   const countryCode = (venue?.country?.countryCode ?? "").toUpperCase().replace(/^UK$/, "GB");
@@ -251,7 +256,8 @@ export async function fetchFeaturedConcerts(): Promise<Concert[]> {
         continue;
       }
       for (const concert of result.value) {
-        if (!concerts.has(concert.id)) concerts.set(concert.id, concert);
+        const identity = `${concert.artist.slug}|${concert.id}`;
+        if (!concerts.has(identity)) concerts.set(identity, concert);
       }
     }
   }

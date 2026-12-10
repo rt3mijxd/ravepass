@@ -9,6 +9,8 @@ import type { Concert } from "@/types";
 const eventcartelTour = "https://eventcartel.com/tours/little-big-north-american-tour-2027-buy-tickets-2201";
 const taiwanCalendar = "https://www.livenation.com.tw/en/event/allevents";
 const philippinesCalendar = "https://www.livenation.ph/";
+const parkLiveCalendar = "https://parklive.world/home";
+const palNorteCalendar = "https://www.tecatepalnorte.com/en/";
 
 async function readPage(url: string): Promise<string> {
   const response = await fetch(url, {
@@ -22,6 +24,108 @@ async function readPage(url: string): Promise<string> {
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
+
+const parkLiveMarkets: Record<string, string> = {
+  Armenia: "AM", Georgia: "GE", Kazakhstan: "KZ", Kyrgyzstan: "KG",
+  Serbia: "RS", Turkey: "TR", UAE: "AE", Uzbekistan: "UZ",
+};
+const months = "january february march april may june july august september october november december".split(" ");
+
+function calendarDate(year: string, monthName: string, day: string): string | undefined {
+  const month = months.indexOf(monthName.toLowerCase()) + 1;
+  if (!month) return;
+  const date = `${year}-${String(month).padStart(2, "0")}-${day.padStart(2, "0")}`;
+  const timestamp = Date.parse(date);
+  if (Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === date) return date;
+}
+
+async function loadParkLive(): Promise<Concert[]> {
+  const html = await readPage(parkLiveCalendar);
+  const concerts: Concert[] = [];
+  for (const card of html.split(/(?=<div id="rec\d+")/)) {
+    const record = card.match(/^<div id="rec(\d{1,16})"/)?.[1];
+    if (!record) continue;
+
+    // У каждой карточки афиши отдельная запись Tilda. Тексты идут в порядке
+    // артист, день, месяц и год, город и страна, площадка, местное время.
+    const fields = card.split(/<(?:div|a) class=['"]tn-atom(?: [^'"]*)?['"][^>]*>/)
+      .slice(1)
+      .map((field) => field.split(/<\/(?:div|a)>/)[0].replace(/<[^>]*>/g, "").trim())
+      .filter(Boolean);
+    const dayIndex = fields.findIndex((field) => /^\d{1,2}$/.test(field));
+    if (dayIndex < 1) continue;
+    const rawName = fields[dayIndex - 1];
+    const [day, monthYear, location, venue, time] = fields.slice(dayIndex);
+    const monthAndYear = monthYear?.toLowerCase().match(/^([a-z]+)\s*(20\d{2})$/);
+    const date = monthAndYear ? calendarDate(monthAndYear[2], monthAndYear[1], day) : undefined;
+    const [city, country] = location?.split(",").map((part) => part.trim()) ?? [];
+    const countryCode = Object.hasOwn(parkLiveMarkets, country) ? parkLiveMarkets[country] : "";
+    const slug = canonicalArtistSlug(rawName);
+    if (!date || !city || !countryCode || !slug || !venue || !timePattern.test(time ?? "")) continue;
+
+    const details = card.match(/\bhref=["'](\/show\/[a-z\d-]+)["']/i)?.[1];
+    const name = rawName === rawName.toLowerCase()
+      ? rawName.replace(/(^|\s)\p{L}/gu, (letter) => letter.toUpperCase())
+      : rawName;
+    concerts.push({
+      id: `promo-park-${record}`,
+      artist: { name, slug, imageUrl: "", genre: "" },
+      date, time, venue, city, countryCode,
+      country: countryLabel(countryCode, "en"),
+      ticketUrl: details ? new URL(details, parkLiveCalendar).href : `${parkLiveCalendar}#rec${record}`,
+    });
+  }
+  if (!concerts.length) throw new Error("Park Live calendar structure changed");
+  return concerts;
+}
+
+interface PalNorteFestival {
+  "@type"?: string;
+  name?: string;
+  location?: {
+    name?: string;
+    address?: { addressLocality?: string; addressCountry?: string };
+  };
+  performer?: { name: string; url: string }[];
+}
+
+async function loadPalNorte(): Promise<Concert[]> {
+  const html = await readPage(palNorteCalendar);
+  const festival = [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)]
+    .flatMap((match) => (JSON.parse(match[1]) as { "@graph"?: PalNorteFestival[] })["@graph"] ?? [])
+    .find((entry) => entry["@type"] === "Festival");
+  const city = festival?.location?.address?.addressLocality;
+  const venue = festival?.location?.name;
+  if (!festival?.name || !city || !venue || festival.location?.address?.addressCountry !== "MX") {
+    throw new Error("Tecate Pa’l Norte festival data missing");
+  }
+  const festivalVenue = `${festival.name} · ${venue}`;
+  const names = new Map((festival.performer ?? []).map(({ url, name }) => [url, name]));
+  const concerts: Concert[] = [];
+
+  // Дату выступления берём из состава конкретного дня, отдельно от дат абонементов.
+  for (const section of html.split(/(?=<h3 id="lineup-[a-z]+")/).slice(1)) {
+    const heading = section.match(/^<h3[^>]*>[a-z]+\s+([a-z]+)\s+(\d{1,2}),\s+(20\d{2})<\/h3>/i);
+    const date = heading ? calendarDate(heading[3], heading[1], heading[2]) : undefined;
+    if (!date) continue;
+    const lineup = section.split(/<\/ul>/i)[0];
+    for (const [, path] of lineup.matchAll(/href="(\/en\/lineup\/[a-z\d-]+)"/g)) {
+      const performerUrl = new URL(path, palNorteCalendar).href;
+      const name = names.get(performerUrl);
+      if (!name) continue;
+      const slug = canonicalArtistSlug(name);
+      if (!slug) continue;
+      concerts.push({
+        id: `promo-pal-${date}-${slug}`,
+        artist: { name, slug, imageUrl: "", genre: "" },
+        date, venue: festivalVenue, city, countryCode: "MX", country: "Mexico",
+        ticketUrl: palNorteCalendar,
+      });
+    }
+  }
+  if (!concerts.length) throw new Error("Tecate Pa’l Norte daily lineup missing");
+  return concerts;
+}
 
 function sourceUrl(value: string | undefined, base: string, path: RegExp): string | undefined {
   if (!value) return;
@@ -189,6 +293,8 @@ async function loadLiveNation(calendar: string, countryCode: "TW" | "PH"): Promi
 }
 
 const getEventcartel = unstable_cache(loadEventcartel, ["eventcartel-tour-v1"], { revalidate: 21_600 });
+const getParkLive = unstable_cache(loadParkLive, ["parklive-calendar-v1"], { revalidate: 3600 });
+const getPalNorte = unstable_cache(loadPalNorte, ["pal-norte-lineup-v1"], { revalidate: 21_600 });
 const getLiveNationTaiwan = unstable_cache(
   () => loadLiveNation(taiwanCalendar, "TW"), ["livenation-tw-v1"], { revalidate: 21_600 },
 );
@@ -197,7 +303,9 @@ const getLiveNationPhilippines = unstable_cache(
 );
 
 export async function getPromoterConcerts(): Promise<Concert[]> {
-  const feeds = await Promise.allSettled([getEventcartel(), getLiveNationTaiwan(), getLiveNationPhilippines()]);
+  const feeds = await Promise.allSettled([
+    getEventcartel(), getLiveNationTaiwan(), getLiveNationPhilippines(), getParkLive(), getPalNorte(),
+  ]);
   return filterUpcoming(feeds.flatMap((result) => result.status === "fulfilled" ? result.value : []));
 }
 

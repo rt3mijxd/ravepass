@@ -249,12 +249,14 @@ async function discoverConcertsByCountry(countryCode: string): Promise<Concert[]
   return [...firstPage.concerts, ...secondPage.concerts];
 }
 
-export async function fetchFeaturedConcerts(): Promise<Concert[]> {
+export async function fetchFeaturedCatalog() {
   const artists = [...TOP_WORLD_ARTISTS, ...TOP_CIS_ARTISTS];
   const known = new Set(artists.map(canonicalArtistSlug));
   const candidates = new Map<string, { name: string; markets: Set<string>; cities: Set<string> }>();
   const concerts = new Map<string, Concert>();
+  const deadline = Date.now() + 210_000;
   let failedQueries = 0;
+  let skippedQueries = 0;
   let totalQueries = 0;
   function addConcert(concert: Concert) {
     const identity = `${concert.artist.slug}|${concert.id}`;
@@ -264,6 +266,10 @@ export async function fetchFeaturedConcerts(): Promise<Concert[]> {
   async function collect(queries: (() => Promise<Concert[]>)[], accept: (concert: Concert) => void) {
     totalQueries += queries.length;
     for (let i = 0; i < queries.length; i += 5) {
+      if (Date.now() >= deadline) {
+        skippedQueries += queries.length - i;
+        break;
+      }
       const results = await Promise.allSettled(queries.slice(i, i + 5).map((query) => query()));
       for (const result of results) {
         if (result.status === "fulfilled") result.value.forEach(accept);
@@ -281,7 +287,7 @@ export async function fetchFeaturedConcerts(): Promise<Concert[]> {
   ], (concert) => {
     addConcert(concert);
     const { slug, name } = concert.artist;
-    if (known.has(slug) || /\b(?:tribute|orchestra|karaoke|festival)\b/i.test(name)) return;
+    if (known.has(slug) || /\b(?:tribute|orchestra|karaoke|festival|film in concert)\b/i.test(name)) return;
     const candidate = candidates.get(slug) ?? { name, markets: new Set<string>(), cities: new Set<string>() };
     candidate.markets.add(concert.countryCode);
     candidate.cities.add(`${concert.countryCode}:${slugify(concert.city)}`);
@@ -306,16 +312,17 @@ export async function fetchFeaturedConcerts(): Promise<Concert[]> {
     if ((tourMarkets.get(slug)?.size ?? 0) >= 2) discoveredRanks.set(slug, rank);
   });
 
-  if (failedQueries && concerts.size === 0) throw new Error("Ticketmaster catalog unavailable");
+  if ((failedQueries || skippedQueries) && concerts.size === 0) throw new Error("Ticketmaster catalog unavailable");
   console.info("Ticketmaster catalog refreshed", {
-    concerts: concerts.size, discoveredTours: discoveredRanks.size, failedQueries, totalQueries,
+    concerts: concerts.size, discoveredTours: discoveredRanks.size, failedQueries, skippedQueries, totalQueries,
   });
 
-  return [...concerts.values()].map((concert) => {
+  const rankedConcerts = [...concerts.values()].map((concert) => {
     const discoveryRank = discoveredRanks.get(concert.artist.slug);
     return discoveryRank === undefined ? concert : { ...concert, artist: { ...concert.artist, discoveryRank } };
   }).sort((a, b) => {
     const priority = Number(topArtistSlugs.has(b.artist.slug)) - Number(topArtistSlugs.has(a.artist.slug));
     return priority || a.date.localeCompare(b.date);
   });
+  return { concerts: rankedConcerts, failedQueries, skippedQueries, totalQueries };
 }

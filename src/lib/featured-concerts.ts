@@ -1,9 +1,9 @@
 import { unstable_cache } from "next/cache";
-import { fetchFeaturedConcerts } from "@/lib/ticketmaster";
+import { fetchFeaturedCatalog } from "@/lib/ticketmaster";
 
 // Главная, карта и задача по расписанию используют один кэш.
 const readFeatured = unstable_cache(
-  async () => ({ concerts: await fetchFeaturedConcerts(), updatedAt: new Date().toISOString() }),
+  async () => ({ ...await fetchFeaturedCatalog(), updatedAt: new Date().toISOString() }),
   ["featured-concerts-v5"],
   { revalidate: 21_600 },
 );

@@ -9,7 +9,7 @@ import { matchesArtist } from "@/data/topArtists";
 import { normalizeText } from "@/lib/slug";
 import type { Concert } from "@/types";
 
-export const maxDuration = 180;
+export const maxDuration = 270;
 
 export async function GET(request: NextRequest) {
   const country = request.nextUrl.searchParams.get("country");
